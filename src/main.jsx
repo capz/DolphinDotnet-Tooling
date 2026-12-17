@@ -10,7 +10,7 @@ import {Editor,Dropdown,Switch} from './Editor'
 const tabs=['Texture','UV Editor','LOD Compare']
 const options=values=>values.map(v=>[v,v])
 function ExportPanel({asset,index,notify,busy,setBusy}){
-  const [format,Format]=useState(window.texelPreview?'glb':'dndmodel'),[limit,Limit]=useState(window.texelPreview?0:256),[mips,Mips]=useState(2),[all,All]=useState(true),[approximate,Approximate]=useState(false)
+  const [format,Format]=useState(window.texelDolphinPreview?'glb':'dndmodel'),[limit,Limit]=useState(window.texelDolphinPreview?0:256),[mips,Mips]=useState(2),[all,All]=useState(true),[approximate,Approximate]=useState(false)
   const ids=all?asset.variants.map((_,i)=>i):[index]
   const names=outputNames(asset,ids,format),game=format==='dndmodel'
   const count=ids.length+' model'+(ids.length>1?'s':'')
@@ -30,7 +30,7 @@ function ExportPanel({asset,index,notify,busy,setBusy}){
   return <aside className="export inspector">
     <div className="section">
       <h2>Export models</h2>
-      {window.texelPreview&&<p>Preview edition · Open Texel.exe to compile DolphinDotNet models.</p>}
+      {window.texelDolphinPreview&&<p>Preview edition · Open Texel.exe to compile DolphinDotNet models.</p>}
       <Dropdown label="Target" value={format} values={[[ 'dndmodel','DolphinDotNet'],['glb','glTF 2.0']]} set={chooseFormat}/>
       <Dropdown label="Format" value={format} values={[[ 'dndmodel','.dndmodel'],['glb','.glb']]} set={chooseFormat}/>
     </div>

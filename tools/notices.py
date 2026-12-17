@@ -1,6 +1,6 @@
 from pathlib import Path
 from os import environ
-release=Path('release/Texel/Notices')
+release=Path('release/TexelDolphin/Notices')
 release.mkdir(exist_ok=True,parents=True)
 npm=['three','@phosphor-icons/react','@fontsource-variable/inter','react','react-dom','scheduler','fflate']
 for package in npm:

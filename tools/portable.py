@@ -12,6 +12,6 @@ js=next((dist/'assets').glob('*.js')).read_text().replace('</script','<\\/script
 page=re.sub(r'<script[^>]*></script>|<link rel="stylesheet".*?>','',page)
 page=page.replace('</head>','<style>'+style+'</style></head>')
 images='{'+','.join('"./'+p.name+'":"'+url(p,'image/png')+'"' for p in dist.glob('*.png'))+'}'
-pre='window.texelPreview='+images+';'
+pre='window.texelDolphinPreview='+images+';'
 page=page.replace('</body>','<script type="module">'+pre+js+'</script></body>')
-(root/'release'/'Texel-Preview.html').write_text(page)
+(root/'release'/'TexelDolphin-Preview.html').write_text(page)

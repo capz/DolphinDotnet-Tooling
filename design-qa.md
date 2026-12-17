@@ -1,4 +1,4 @@
-# Texel design review
+# TexelDolphin design review
 
 **Final result: passed**
 

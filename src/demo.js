@@ -5,7 +5,7 @@ import {mergeGeometries,mergeVertices} from 'three/addons/utils/BufferGeometryUt
 // An original test asset. The faceplate and all raised controls sample the same atlas.
 export async function makeDemo() {
   const loader=new T.ImageLoader()
-  const [face,paint]=await Promise.all(['face','enamel'].map(a=>loader.loadAsync(window.texelPreview?.['./'+a+'.png']||'./'+a+'.png')))
+  const [face,paint]=await Promise.all(['face','enamel'].map(a=>loader.loadAsync(window.texelDolphinPreview?.['./'+a+'.png']||'./'+a+'.png')))
   const sheet=document.createElement('canvas')
   sheet.width=sheet.height=2048
   const c=sheet.getContext('2d')

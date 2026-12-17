@@ -18,14 +18,14 @@ with sync_playwright() as pw:
  p.on('dialog',lambda d:d.accept())
  # Record the exact Windows bridge payload for a separate .NET host test.
  p.add_init_script('''window.chrome.webview=Object.assign(new EventTarget(),{postMessage(data){window.exportJob=data;this.dispatchEvent(new MessageEvent('message',{data:{message:"Captured"}}))}})''')
- web=Path(__file__).parent.parent/'release'/'Texel'/'web'
+ web=Path(__file__).parent.parent/'release'/'TexelDolphin'/'web'
  def serve(route):
-  rel=route.request.url.removeprefix('https://texel.local/')
+  rel=route.request.url.removeprefix('https://texeldolphin.local/')
   path=(web/rel).resolve()
   assert path.is_relative_to(web.resolve())
   route.fulfill(path=path)
- p.route("https://texel.local/**",serve)
- p.goto('https://texel.local/index.html',wait_until='networkidle')
+ p.route("https://texeldolphin.local/**",serve)
+ p.goto('https://texeldolphin.local/index.html',wait_until='networkidle')
  def click(name):
   print('Click',name,flush=True);p.get_by_role('button',name=name,exact=True).click(); p.wait_for_timeout(300); print(p.locator('.toast,.caption').all_text_contents(),flush=True)
  def save(name):
@@ -104,7 +104,7 @@ with sync_playwright() as pw:
  p=b.new_page(viewport={'width':1366,'height':820})
  p.on('console', lambda m: errors.append(m.text[:300]) if m.type=='error' else None)
  p.on('pageerror',lambda e: errors.append(e.stack))
- p.set_content((web.parents[1]/'Texel-Preview.html').read_text(),wait_until='networkidle')
+ p.set_content((web.parents[1]/'TexelDolphin-Preview.html').read_text(),wait_until='networkidle')
  p.locator('.filmstrip img').first.wait_for()
  assert p.locator('.export select').nth(1).input_value()=='glb'
  with p.expect_download() as ev:

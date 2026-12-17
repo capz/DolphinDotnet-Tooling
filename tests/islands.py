@@ -7,7 +7,7 @@ import sys
 from playwright.sync_api import sync_playwright, expect
 
 root = Path(__file__).resolve().parents[1]
-web = root / 'release/Texel/web'
+web = root / 'release/TexelDolphin/web'
 captures = Path(sys.argv[1]) if len(sys.argv)>1 else None
 if captures:
     captures.mkdir(parents=True, exist_ok=True)
@@ -58,7 +58,7 @@ with sync_playwright() as pw:
     page.on('console', lambda m: errors.append(m.text[:300]) if m.type=='error' else None)
     page.on('dialog', lambda d: d.accept())
     def serve(route):
-        path = (web / route.request.url.removeprefix('https://texel.local/')).resolve()
+        path = (web / route.request.url.removeprefix('https://texeldolphin.local/')).resolve()
         assert path.is_relative_to(web)
         route.fulfill(path=path)
     def capture(name):
@@ -71,8 +71,8 @@ with sync_playwright() as pw:
         field.press('Enter')
     def live_view():
         return page.locator('.viewport canvas').evaluate('el => el.toDataURL()')
-    page.route('https://texel.local/**', serve)
-    page.goto('https://texel.local/index.html',wait_until='networkidle')
+    page.route('https://texeldolphin.local/**', serve)
+    page.goto('https://texeldolphin.local/index.html',wait_until='networkidle')
     page.locator('.filmstrip img').first.wait_for()
     page.get_by_role('button',name='UV Editor',exact=True).click()
     scale = page.get_by_role('spinbutton',name='Uniform scale')

@@ -1,13 +1,10 @@
 # TexelDolphin
-A UV editor for DolphinDotnet Gamecube SDK
 
-# Texel for Windows x64
-
-Texel is a local desktop editor for UV maps and embedded textures. The Windows build includes the DolphinDotNet asset compiler. The single-file HTML preview supports editing and GLB export. Use the Windows executable for .dndmodel compilation.
+TexelDolphin is a Windows x64 editor for UV maps and embedded textures, with native model export for the DolphinDotNet GameCube SDK. The Windows build includes the DolphinDotNet asset compiler. The single-file HTML preview supports editing and GLB export. Use the Windows executable for .dndmodel compilation.
 
 ## Start
 
-1. Extract the entire Windows ZIP, keeping the web directory and DLLs next to Texel.exe. Launch Texel.exe on Windows 10 or 11 x64. This is an unsigned development build.
+1. Extract the entire Windows ZIP, keeping the web directory and DLLs next to TexelDolphin.exe. Launch TexelDolphin.exe on Windows 10 or 11 x64. This is an unsigned development build.
 2. The package includes .NET 8. It needs a working WebGL 2 driver and the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normally present on current Windows. Use a display of at least 960 × 660 logical pixels.
 3. Try the radio, then press Ctrl+O or drop your own GLB or FBX. Include referenced PNG or JPEG files in the same selection for an FBX with external textures. Use unique filenames.
 4. Save an editable copy with Ctrl+S. Use Ctrl+E to export one file per level. Keep the original file. The editor reconstructs a new scene and does not preserve every authoring feature.
@@ -36,18 +33,18 @@ GLB export is a scene conversion. Unrecognized glTF extensions, exact interpolat
 
 ## Build and verification
 
-Use Node 22.12+ or 24, npm, .NET SDK 8 and Python 3.11+. The source bundle includes the DolphinDotNet asset compiler sources from revision 9dcc4b6d111b109860be294820d0b14b21b8eced, licensed GPL-2.0-only. The sibling SDK folder can be replaced with that full checkout. The editor invokes the converter in a separate process.
+Use Node 22.12+ or 24, npm, .NET SDK 8 and Python 3.11+. For a Git checkout, place [DolphinDotNet](https://github.com/capz/DolphinDotNet) alongside TexelDolphin at `../DolphinDotNet`. The source ZIP already includes the compiler sources from revision `9dcc4b6d111b109860be294820d0b14b21b8eced`, licensed GPL-2.0-only. The editor invokes the converter in a separate process.
 
 ```sh
-# Run inside the extracted Texel directory or the TexelDolphin checkout.
+# Run from the TexelDolphin directory.
 npm ci
 npm test
 npm run dev -- --host 127.0.0.1 --port 4173 --strictPort
-# From a second terminal in Texel, run in Bash with dotnet on PATH.
+# From a second terminal in TexelDolphin, run in Bash with dotnet on PATH.
 bash tools/publish.sh ../DolphinDotNet
 ```
 
-The packaged application is under release/Texel. To use a newer .NET 8 patch SDK, change the runtime notice paths in tools/notices.py to the restored package versions. The React application runs offline from a WebView2 virtual host. The Vite preview has no desktop export bridge. Development only needs a loopback connection.
+The packaged application starts from `release/TexelDolphin/TexelDolphin.exe`. The portable preview is `release/TexelDolphin-Preview.html`. To use a newer .NET 8 patch SDK, change the runtime notice paths in tools/notices.py to the restored package versions. The React application runs offline from a WebView2 virtual host. The Vite preview has no desktop export bridge. Development only needs a loopback connection.
 
 For the scripted checks, install Python Playwright and Chromium. tests/capture.py reads the loopback preview. After publishing, run `python3 tests/islands.py` to exercise the packaged controls and compare saved GLB positions and UVs. Supply a screenshot directory as the first argument to capture the editor at two window sizes. tests/flows.py takes a scratch directory followed by optional model paths and runs against the packaged web files, intercepting export messages. tests/fixture.py uses Blender in background mode to convert the resulting radio.glb to an embedded FBX. Build tests/bridge/check.csproj to the same output directory as a Linux build of DolphinDotNet.Assets to process the captured JSON jobs with the real compiler. tests/host.sh takes a full DolphinDotNet checkout and an absolute output executable path. Run that executable with a storage root containing an sd directory and one or more sd:/file.dndmodel arguments.
 

@@ -9,8 +9,8 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
     internal string Compile(string destination)
     {
         if(files.Count is <1 or >128)throw new InvalidDataException("Select between one and 128 variants.");
-        var temp=Directory.CreateTempSubdirectory("texel-");
-        string stage=Path.Combine(destination,".texel-"+Guid.NewGuid().ToString("N"));
+        var temp=Directory.CreateTempSubdirectory("texeldolphin-");
+        string stage=Path.Combine(destination,".texeldolphin-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
         var report=new List<string>();
         var warning=false;
@@ -47,11 +47,11 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
                 File.WriteAllBytes(Path.Combine(stage,name),package);
             }
             File.WriteAllLines(Path.Combine(stage,"Export.txt"), new[]{
-                $"Texel / DolphinDotNet    max {limit} px    mips {mips} (0 = full chain)    diffuse approximation {approximate}",
+                $"TexelDolphin / DolphinDotNet    max {limit} px    mips {mips} (0 = full chain)    diffuse approximation {approximate}",
                 "Memory estimate excludes model metadata, instance and skin buffers. The default model budget is 8 MiB.",
                 "Select the desired LOD in game code. Each file is a separate model."
             }.Concat(report));
-            var folder="Texel-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..4];
+            var folder="TexelDolphin-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..4];
             Directory.Move(stage,Path.Combine(destination,folder));
             return "Saved in "+folder+(warning?". Warning: estimated memory exceeds the default 8 MiB model budget.":". See Export.txt for sizes.");
         }

@@ -14,7 +14,8 @@ internal static class Program
 
 internal sealed class EditorWindow : Form
 {
-    const string EditorOrigin = "https://texel.local";
+    const string EditorHost = "texeldolphin.local";
+    const string EditorOrigin = "https://" + EditorHost;
     readonly WebView2 web = new() { Dock = DockStyle.Fill };
     bool writing;
 
@@ -35,11 +36,11 @@ internal sealed class EditorWindow : Form
     {
         try
         {
-            string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Texel","Browser");
+            string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TexelDolphin","Browser");
             var env = await CoreWebView2Environment.CreateAsync(userDataFolder:profile);
             await web.EnsureCoreWebView2Async(env);
             var browser = web.CoreWebView2;
-            browser.SetVirtualHostNameToFolderMapping("texel.local", Path.Combine(AppContext.BaseDirectory, "web"), CoreWebView2HostResourceAccessKind.DenyCors);
+            browser.SetVirtualHostNameToFolderMapping(EditorHost, Path.Combine(AppContext.BaseDirectory, "web"), CoreWebView2HostResourceAccessKind.DenyCors);
             browser.Settings.AreDefaultContextMenusEnabled=false;
             browser.Settings.IsStatusBarEnabled=false;
             browser.NavigationStarting += (_,n) => n.Cancel = !n.Uri.StartsWith(EditorOrigin+"/", StringComparison.Ordinal);

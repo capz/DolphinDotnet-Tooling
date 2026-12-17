@@ -6,9 +6,9 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfbase import pdfmetrics
 from reportlab.lib.utils import simpleSplit
 W,H=1080,760
-out=Path('release/Texel-Design.pdf')
+out=Path('release/TexelDolphin-Design.pdf')
 c=Canvas(str(out),pagesize=(W,H))
-c.setTitle('Texel    /    Windows model editor and DolphinDotNet export')
+c.setTitle('TexelDolphin    /    Windows model editor and DolphinDotNet export')
 for font,path in [('Regular','open-sans/OpenSans-Regular'),('Bold','open-sans/OpenSans-Bold'),('Mono','dejavu/DejaVuSansMono')]:
  pdfmetrics.registerFont(TTFont(font,'/usr/share/fonts/truetype/'+path+'.ttf'))
 ink='#1b1b25';panel='#252531';accent='#c19bfd';light='#f7f6fc';body='#d6d5e0';dim='#b6b5c7'
@@ -23,13 +23,13 @@ def block(x,y,w,s,size=15,color=body,font='Regular',lead=1.48):
  return y
 def start(n,mode,title,subtitle):
  rect(0,0,W,H,ink)
- text(38,40,'Texel',21,light,'Bold');text(116,39,'/     WINDOWS  x64     /     '+mode.upper(),11,accent,'Bold')
+ text(38,40,'TexelDolphin',21,light,'Bold');text(200,39,'/     WINDOWS  x64     /     '+mode.upper(),11,accent,'Bold')
  text(975,39,f'0{n}   /   06',12,dim,'Mono')
  rect(38,59,1004,1,'#414150')
  text(38,108,title,31,light,'Bold')
  text(39,138,subtitle,15,body)
 def finish():
- rect(38,708,1004,1,'#414150');text(38,735,'TEXEL     /     DESIGN  &  ENGINEERING',10,dim,'Bold')
+ rect(38,708,1004,1,'#414150');text(38,735,'TEXELDOLPHIN     /     DESIGN  &  ENGINEERING',10,dim,'Bold')
  text(789,735,'DEVELOPMENT BUILD     /     0.1.1',10,dim,'Bold')
  c.showPage()
 def section(x,y,w,label,copy):
