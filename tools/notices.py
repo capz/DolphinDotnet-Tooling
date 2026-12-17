@@ -1,12 +1,42 @@
+"""Collect redistribution notices for the packages selected by this build."""
+import json
 from pathlib import Path
-from os import environ
-release=Path('release/TexelDolphin/Notices')
-release.mkdir(exist_ok=True,parents=True)
-npm=['three','@phosphor-icons/react','@fontsource-variable/inter','react','react-dom','scheduler','fflate']
-for package in npm:
- (release/(package.replace('/','-')+'.txt')).write_bytes((Path('node_modules')/package/'LICENSE').read_bytes())
-packages=Path(environ.get('NUGET_PACKAGES',Path.home()/'.nuget/packages'))
-for package in ['microsoft.web.webview2/1.0.3537.50','microsoft.netcore.app.runtime.win-x64/8.0.32','microsoft.windowsdesktop.app.runtime.win-x64/8.0.32','skiasharp.nativeassets.win32/4.153.1','skiasharp/4.153.1']:
- for filename in (packages/package).iterdir():
-  if 'license' in filename.name.lower() or 'notice' in filename.name.lower():
-   (release/(package.replace('/','-')+'-'+filename.name)).write_bytes(filename.read_bytes())
+from shutil import copyfile
+
+
+def collect(destination, compiler_assets):
+    destination.mkdir(parents=True, exist_ok=True)
+    for package in ['three', '@phosphor-icons/react', '@fontsource-variable/inter',
+                    'react', 'react-dom', 'scheduler', 'fflate']:
+        copyfile(Path('node_modules') / package / 'LICENSE',
+                 destination / (package.replace('/', '-') + '.txt'))
+
+    editor = json.loads(Path('windows/obj/project.assets.json').read_text(encoding='utf-8-sig'))
+    compiler = json.loads(compiler_assets.read_text(encoding='utf-8-sig'))
+    packages = {}
+    roots = set()
+    for assets in (compiler, editor):
+        roots.update(Path(p) for p in assets['packageFolders'])
+        for library in assets['libraries']:
+            name, version = library.lower().split('/')
+            packages[name] = version
+        for framework in assets['project']['frameworks'].values():
+            for pack in framework.get('downloadDependencies', []):
+                packages[pack['name'].lower()] = pack['version'].strip('[]').split(',')[0]
+
+    for name in ['microsoft.web.webview2', 'microsoft.netcore.app.runtime.win-x64',
+                 'microsoft.windowsdesktop.app.runtime.win-x64', 'skiasharp.nativeassets.win32',
+                 'skiasharp']:
+        version = packages[name]
+        folder = next((p / name / version for p in roots if (p / name / version).is_dir()), None)
+        files = [p for p in folder.iterdir() if p.is_file() and
+                 ('license' in p.name.lower() or 'notice' in p.name.lower())] if folder else []
+        if not files:
+            raise FileNotFoundError(f'No notices found for {name} {version}')
+        for file in files:
+            copyfile(file, destination / f'{name}-{version}-{file.name}')
+
+
+if __name__ == '__main__':
+    collect(Path('release/TexelDolphin/Notices'),
+            Path('release/dnd/obj/DolphinDotNet.Assets/project.assets.json'))

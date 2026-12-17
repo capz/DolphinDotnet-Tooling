@@ -24,7 +24,7 @@ with bundle('TexelDolphin-Windows-x64.zip') as z:
 with bundle('TexelDolphin-Source.zip') as z:
  for dir in ('docs','src','tools','windows','tests','public'):
   for f in paths(Path(dir)):z.write(f,'TexelDolphin/'+str(f))
- for f in ['.gitignore','LICENSE','README.md','design-qa.md','index.html','package.json','package-lock.json','vite.config.js']:z.write(f,'TexelDolphin/'+f)
+ for f in ['.gitignore','global.json','LICENSE','README.md','design-qa.md','index.html','package.json','package-lock.json','vite.config.js']:z.write(f,'TexelDolphin/'+f)
  compiler(z,'')
 if len(sys.argv)>3:
  inputs=Path(sys.argv[2])

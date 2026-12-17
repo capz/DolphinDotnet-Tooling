@@ -4,7 +4,7 @@ TexelDolphin is a Windows x64 editor for UV maps and embedded textures, with nat
 
 ## Start
 
-1. Extract the entire Windows ZIP, keeping the web directory and DLLs next to TexelDolphin.exe. Launch TexelDolphin.exe on Windows 10 or 11 x64. This is an unsigned development build.
+1. Download the `TexelDolphin-0.x.y-win-x64.exe` asset from [GitHub Releases](https://github.com/capz/TexelDolphin/releases/latest) and run it on Windows 10 or 11 x64. The unsigned executable extracts its bundled files on first launch. If using the development ZIP instead, extract the whole folder and launch `TexelDolphin.exe` inside it.
 2. The package includes .NET 8. It needs a working WebGL 2 driver and the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normally present on current Windows. Use a display of at least 960 × 660 logical pixels.
 3. Try the radio, then press Ctrl+O or drop your own GLB or FBX. Include referenced PNG or JPEG files in the same selection for an FBX with external textures. Use unique filenames.
 4. Save an editable copy with Ctrl+S. Use Ctrl+E to export one file per level. Keep the original file. The editor reconstructs a new scene and does not preserve every authoring feature.
@@ -31,9 +31,21 @@ The reference radio is an original generated sample with three different meshes.
 
 GLB export is a scene conversion. Unrecognized glTF extensions, exact interpolation, tangents after UV transforms, multi-material UV transforms and original image encoding may differ. The canvas displays raw UVs. Texture transforms can change the sampled region. A material that packs several channels into one texture may require updating several slots. Live preview is a desktop renderer in the rest pose. It is not a GX emulator. For animation, validate the exported clips in the target application.
 
+## Automatic Windows releases
+
+Every pull request merged into `main` gets one GitHub Release built from the merge commit. Closing an unmerged PR or pushing a commit directly does not publish a release. The Windows build also runs on proposed PRs without publishing. On Windows the check launches the single EXE in an empty directory and compiles a texture using the bundled DolphinDotNet compiler.
+
+Release tags, executable names and Windows file versions follow `0.update.bugfix`. The development baseline is `0.1.1`. No version edit is needed in a PR.
+
+- New capabilities and breaking changes increment the middle number and reset the last number. For example, `0.2.3` becomes `0.3.0`.
+- Fixes, tests, documentation and maintenance increment only the last number. For example, `0.2.3` becomes `0.2.4`.
+- The workflow recognizes titles starting with `feat`, `feature`, `add`, `adds`, `implement`, `introduce`, `enable`, `support`, `new`, `enhance` or `redesign`, and breaking Conventional Commits such as `refactor!:`. Other titles default to a fix. Optional labels `feature`, `enhancement`, `breaking change` or `release:update` select an update. Labels `bug`, `bugfix` or `release:bugfix` select a fix. Update labels take precedence.
+
+The workflow reserves the version tag before building. It publishes only after the Windows check passes and all assets are uploaded. Each release includes SHA-256 checksums and the corresponding GPL compiler source. Rerun a failed workflow or use **Actions → Release TexelDolphin → Run workflow** on `main` with the merged PR number. A retry reuses its reserved version, and an existing published release stays intact.
+
 ## Build and verification
 
-Use Node 22.12+ or 24, npm, .NET SDK 8 and Python 3.11+. For a Git checkout, place [DolphinDotNet](https://github.com/capz/DolphinDotNet) alongside TexelDolphin at `../DolphinDotNet`. The source ZIP already includes the compiler sources from revision `9dcc4b6d111b109860be294820d0b14b21b8eced`, licensed GPL-2.0-only. The editor invokes the converter in a separate process.
+Use Node 22.12+ or 24, npm, .NET SDK 8 and Python 3.11+. For a Git checkout, place [DolphinDotNet](https://github.com/capz/DolphinDotNet) alongside TexelDolphin at `../DolphinDotNet`. The development source ZIP already includes the compiler sources from revision `9dcc4b6d111b109860be294820d0b14b21b8eced`, licensed GPL-2.0-only. The editor invokes the converter in a separate process.
 
 ```sh
 # Run from the TexelDolphin directory.
@@ -44,7 +56,7 @@ npm run dev -- --host 127.0.0.1 --port 4173 --strictPort
 bash tools/publish.sh ../DolphinDotNet
 ```
 
-The packaged application starts from `release/TexelDolphin/TexelDolphin.exe`. The portable preview is `release/TexelDolphin-Preview.html`. To use a newer .NET 8 patch SDK, change the runtime notice paths in tools/notices.py to the restored package versions. The React application runs offline from a WebView2 virtual host. The Vite preview has no desktop export bridge. Development only needs a loopback connection.
+The packaged application starts from `release/TexelDolphin/TexelDolphin.exe`. The portable preview is `release/TexelDolphin-Preview.html`. For a local single-file release, run `npm run build` then `python3 tools/build_release.py ../DolphinDotNet 0.2.0` with the compiler Git checkout. Outputs are under `release/files/`. The React application runs offline from a WebView2 virtual host. The Vite preview has no desktop export bridge. Development only needs a loopback connection.
 
 For the scripted checks, install Python Playwright and Chromium. tests/capture.py reads the loopback preview. After publishing, run `python3 tests/islands.py` to exercise the packaged controls and compare saved GLB positions and UVs. Supply a screenshot directory as the first argument to capture the editor at two window sizes. tests/flows.py takes a scratch directory followed by optional model paths and runs against the packaged web files, intercepting export messages. tests/fixture.py uses Blender in background mode to convert the resulting radio.glb to an embedded FBX. Build tests/bridge/check.csproj to the same output directory as a Linux build of DolphinDotNet.Assets to process the captured JSON jobs with the real compiler. tests/host.sh takes a full DolphinDotNet checkout and an absolute output executable path. Run that executable with a storage root containing an sd directory and one or more sd:/file.dndmodel arguments.
 

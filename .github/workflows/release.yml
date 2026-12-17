@@ -1,0 +1,91 @@
+name: Release TexelDolphin
+
+on:
+  # Run in the base repository even for fork merges. Never check out a PR head.
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Merged main PR number to recover
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+# Different merges always have separate queues. Retries for one PR serialize.
+concurrency:
+  group: release-pr-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.event.pull_request.merged == true || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      sha: ${{ steps.tag.outputs.sha }}
+      pr: ${{ steps.tag.outputs.pr }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout: tools
+      - id: tag
+        name: Reserve or reuse the version for this merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release_version.py
+
+  build:
+    needs: version
+    uses: ./.github/workflows/windows.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      sha: ${{ needs.version.outputs.sha }}
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+      - name: Publish the verified Windows executable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+          SHA: ${{ needs.version.outputs.sha }}
+          PR: ${{ needs.version.outputs.pr }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS.txt
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$VERSION" --jq .object.sha)" = "$SHA"
+          if draft=$(gh release view "$VERSION" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" == false ]]; then
+              echo "Release $VERSION is already published."
+              exit 0
+            fi
+          else
+            gh release create "$VERSION" --verify-tag --draft --target "$SHA" \
+              --title "TexelDolphin $VERSION" \
+              --notes "Built from #$PR ($SHA). Download TexelDolphin-$VERSION-win-x64.exe and run it on Windows 10 or 11 x64 with WebView2 Evergreen installed. The unsigned executable includes .NET and the DolphinDotNet compiler."
+          fi
+          gh release upload "$VERSION" --clobber "TexelDolphin-$VERSION-win-x64.exe" \
+            "TexelDolphin-$VERSION-compiler-source.zip" SHA256SUMS.txt
+          latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 \
+            --json tagName --jq '.[].tagName' | grep -E '^0\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+          if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]]; then
+            gh release edit "$VERSION" --draft=false --latest=false
+          else
+            gh release edit "$VERSION" --draft=false --latest
+          fi
