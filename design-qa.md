@@ -17,6 +17,14 @@ Inter Variable with 13–18 px adaptive body text, heavier panel titles, a modes
 
 Checked both editing screens, model import, resizing with undo and redo, direct island dragging, scale, GLB saving and the three-level export path. The browser test recorded no console errors. Software WebGL reported pixel readback performance warnings during thumbnails. Windows shell integration requires a separate Windows run.
 
+## Island transform review
+
+The [approved mockup](docs/uv-transform-mockup.png) and [packaged editor](docs/uv.png) use the same 1487 × 1058 frame. In the editor the corner handles follow the actual grille bounds. The inspector aligns the units to the right of each value. The rotation handle moves inside large selections near the viewport boundary. Both fields remain reachable in the [1120 × 720 layout](docs/uv-compact.png).
+
+The [transformed grille](docs/uv-transformed.png) shows 75% scale and 30° clockwise rotation. The automated test dragged the scale handle, checked a changed 3D framebuffer before release and used Shift to snap a 33° gesture to 30°. It compared saved GLB positions and UVs, undid and redid the drag, cancelled a second gesture, restored the original coordinates and transformed two islands together. Tests also covered zero and negative scales, repeated edits, rectangular textures and reversed V coordinates.
+
+The FBX fixture retained three LODs. On LOD 2 the exported grille matched the 75% and 30° transform within 0.000001 normalized UV units. The other meshes retained their UVs. The DolphinDotNet host runtime loaded the three FBX-derived levels, three example GLB levels and two single-level models. These checks ran on Linux with Chromium and the native host runtime. Windows shell behavior and console rendering still require target-system tests.
+
 ## Implementation checklist
 
 - [x] Compare complete frames and inspect control spacing at native scale.

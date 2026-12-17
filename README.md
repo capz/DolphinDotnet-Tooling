@@ -16,10 +16,17 @@ Texel is a local desktop editor for UV maps and embedded textures. The Windows b
 
 - **LOD Compare** shows a reference on the left and the editable level on the right. Pick the right viewport's LOD using the filmstrip. Toggle camera linking, wireframe or drag mode independently. Left drag orbits, right drag pans and the wheel zooms. The bottom slider scales the preview distance relative to the starting view. It does not configure game switching distances.
 - **Texture** lets you select a mesh by clicking the model or choosing a name. Choose a material and map. Set dimensions, check aspect lock, choose Smooth or Nearest and click Apply resize. Linked edits affect all meshes that reference that texture in the same map slot. Disable the switch to edit just this mesh. Save PNG extracts the selected image. Replace image accepts PNG, JPEG or WebP.
-- **UV Editor** works on an existing UV set. Select an island, edge or vertex and drag. Shift adds a selection. Right-drag pans the atlas. Scroll zooms. Select all enables whole-map transforms. Use the U and V controls to nudge by pixels, or rotate and scale around the selection. Positive V follows the source UV convention. Switch to Edge and click a split edge to stitch its endpoints onto the matching edge. Inspect the result, especially on mirrored or overlapping charts. Use Ctrl+Z and Ctrl+Y to undo or redo edits. History retains up to 25 commands per open document.
+- **UV Editor** works on an existing UV set. Select an island, edge or vertex and drag. Shift-click to add to the selection. Right-drag pans the atlas. Scroll zooms. Select all enables whole-map transforms. Use the U and V controls to nudge by pixels. Positive V follows the source UV convention.
+- **Island transforms** use the center of the initial selection bounds. Drag any corner to scale both axes uniformly. Drag the circular handle to rotate clockwise or counterclockwise. Hold Shift while rotating for 15° increments. Multiple selected islands move, scale and rotate together. The 3D view updates while you drag. Escape cancels a drag.
+- **Exact values** are available under Transform in Island mode. Type a positive percentage in Uniform scale or degrees in Rotation and press Enter. Positive angles turn clockwise in the atlas. The values refer to the current selection. Enter 100% and 0° to restore the starting size and orientation while keeping any translation. Selecting a different set establishes a new starting point. Use Ctrl+Z and Ctrl+Y to undo or redo edits. Each drag counts as one of up to 25 commands per open document.
+- **Stitch edge** aligns the endpoints of a split edge with its matching edge. Choose Edge and click the split you want to move. Inspect the result, especially on mirrored or overlapping charts.
 - **Seam padding** copies edge colors into unused pixels before smooth downsizing and after resizing. For tightly packed atlases, inspect the result at multiple distances. For transformed or repeating UVs outside the atlas disable padding. The tool preserves normalized UVs when resizing. It does not repaint textures to follow moved islands or reconnect broken normals. Changing coordinates can introduce new seams. Save a full-size copy before reducing images and resize from that master each time.
 - **DolphinDotNet** creates a fresh directory containing a .dndmodel per selected level and Export.txt. Choose 256 px and two mip levels as a starting point for props. Check the report for the package and texture memory estimate. If the material uses unsupported PBR effects, inspect the effect of diffuse approximation in game before accepting it. It may discard normal and metallic shading. Compilation failures leave existing exports in place.
 - **glTF 2.0** writes embedded GLB. The export panel creates one GLB per LOD, zipped together for multiple levels. File → Save GLB copy keeps all variants in a single document at their edited sizes. Some viewers show these groups simultaneously. The editor does not write FBX.
+
+### Editing a UV island
+
+[Selected island](docs/uv.png) · [75% scale and 30° rotation](docs/uv-transformed.png) · [Compact window](docs/uv-compact.png)
 
 ## Scope of this build
 
@@ -32,7 +39,7 @@ GLB export is a scene conversion. Unrecognized glTF extensions, exact interpolat
 Use Node 22.12+ or 24, npm, .NET SDK 8 and Python 3.11+. The source bundle includes the DolphinDotNet asset compiler sources from revision 9dcc4b6d111b109860be294820d0b14b21b8eced, licensed GPL-2.0-only. The sibling SDK folder can be replaced with that full checkout. The editor invokes the converter in a separate process.
 
 ```sh
-cd Texel
+# Run inside the extracted Texel directory or the TexelDolphin checkout.
 npm ci
 npm test
 npm run dev -- --host 127.0.0.1 --port 4173 --strictPort
@@ -42,6 +49,6 @@ bash tools/publish.sh ../DolphinDotNet
 
 The packaged application is under release/Texel. To use a newer .NET 8 patch SDK, change the runtime notice paths in tools/notices.py to the restored package versions. The React application runs offline from a WebView2 virtual host. The Vite preview has no desktop export bridge. Development only needs a loopback connection.
 
-For the scripted checks, install Python Playwright and Chromium. tests/capture.py reads the loopback preview. tests/flows.py takes a scratch directory followed by optional model paths and runs against the packaged web files, intercepting export messages. tests/fixture.py uses Blender in background mode to convert the resulting radio.glb to an embedded FBX. Build tests/bridge/check.csproj to the same output directory as a Linux build of DolphinDotNet.Assets to process the captured JSON jobs with the real compiler. tests/host.sh takes a full DolphinDotNet checkout and an absolute output executable path. Run that executable with a storage root containing an sd directory and one or more sd:/file.dndmodel arguments.
+For the scripted checks, install Python Playwright and Chromium. tests/capture.py reads the loopback preview. After publishing, run `python3 tests/islands.py` to exercise the packaged controls and compare saved GLB positions and UVs. Supply a screenshot directory as the first argument to capture the editor at two window sizes. tests/flows.py takes a scratch directory followed by optional model paths and runs against the packaged web files, intercepting export messages. tests/fixture.py uses Blender in background mode to convert the resulting radio.glb to an embedded FBX. Build tests/bridge/check.csproj to the same output directory as a Linux build of DolphinDotNet.Assets to process the captured JSON jobs with the real compiler. tests/host.sh takes a full DolphinDotNet checkout and an absolute output executable path. Run that executable with a storage root containing an sd directory and one or more sd:/file.dndmodel arguments.
 
 The host tests validate package parsing, construction of an instance and vertex access. For animated assets they advance the first clip. They do not measure graphics performance, test Windows dialogs, boot Dolphin or exercise a console. See the accompanying design and verification report.

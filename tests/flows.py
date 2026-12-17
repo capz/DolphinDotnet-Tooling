@@ -1,4 +1,4 @@
-"""Run against the loopback Vite preview. Output folder is disposable."""
+"""Run against the packaged UI. Output folder is disposable."""
 import sys,json,struct
 from playwright.sync_api import sync_playwright
 from pathlib import Path
@@ -60,7 +60,12 @@ with sync_playwright() as pw:
  p.mouse.move(x,y);p.mouse.down();p.mouse.move(x+8,y+12,steps=4);p.mouse.up()
  p.get_by_text('vertices selected',exact=False).wait_for()
  print('UV drag passed',flush=True)
- click('Scale 0.9×')
+ for name,value in [('Uniform scale','90'),('Rotation','15')]:
+  field=p.get_by_role('spinbutton',name=name,exact=True)
+  field.fill(value)
+  field.press('Enter')
+  assert float(field.input_value())==float(value)
+ print('UV scale and rotation passed',flush=True)
  doc=save('edited.glb')
  click('LOD Compare')
  compile('radio')
@@ -80,6 +85,17 @@ with sync_playwright() as pw:
    p.get_by_label('Width',exact=True).fill('256')
    click('Apply resize')
    p.locator('.caption').filter(has_text='256 × 256 px').wait_for(timeout=12000)
+  if path.name=='Field_Radio.fbx':
+   click('UV Editor')
+   rect=canvas.bounding_box()
+   p.mouse.click(rect['x']+rect['width']*.4,rect['y']+rect['height']*.4)
+   p.locator('.island-box').wait_for()
+   for name,value in [('Uniform scale','75'),('Rotation','30')]:
+    field=p.get_by_role('spinbutton',name=name,exact=True)
+    field.fill(value)
+    field.press('Enter')
+    assert float(field.input_value())==float(value)
+   print('Embedded FBX island transforms passed',flush=True)
   d=save(path.stem+'_saved.glb')
   print('Re-exported',len(d['meshes']),'meshes',len(d.get('animations',[])),'animations',flush=True)
   if 'Fox' in path.name: assert len(d.get('animations',[]))==2

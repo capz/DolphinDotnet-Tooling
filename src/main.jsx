@@ -101,7 +101,7 @@ function App(){
   useEffect(()=>{
     const key=e=>{
       if(e.key==='Escape'){Menu('');Dialog('');Msg('')}
-      if(!(e.ctrlKey||e.metaKey)||e.target.matches('input,select')||busy)return
+      if(e.defaultPrevented||!(e.ctrlKey||e.metaKey)||e.target.matches('input,select')||busy)return
       const k=e.key.toLowerCase(),fn={o:picker,z:e.shiftKey?redo:undo,y:redo,s:save,e:()=>Tab(2)}[k]
       if(fn){e.preventDefault();fn()}
     }

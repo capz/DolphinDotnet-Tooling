@@ -1,6 +1,7 @@
 import React,{useEffect,useLayoutEffect,useRef,useState,useMemo} from 'react'
 import {ArrowsOutCardinal,ArrowsClockwise,FrameCorners,LinkSimple,LinkSimpleBreak,Minus,Plus,SelectionAll,UploadSimple,DownloadSimple,Eye,EyeSlash,MagnifyingGlassPlus} from '@phosphor-icons/react'
-import {attrName,topology,transform,hitTest,padTexture} from './uv'
+import {attrName,topology,transform,hitTest,padTexture,IslandTransform,rotateByPointer} from './uv'
+import {IslandBox,IslandFields} from './IslandTools'
 import {slots,mats,saveBlob} from './assets'
 import * as T from 'three'
 
@@ -13,7 +14,7 @@ export function Dropdown({label,value,values,set}){
   </select></label>
 }
 const empty=()=>({ids:new Set(),edge:[]})
-function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing,pickFace}){
+function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing,island,record,refresh}){
   const [frame,setFrame]=useState(0)
   const ref=useRef(),drag=useRef(),[zoom,setZoom]=useState(1),[pan,setPan]=useState([0,0]),[lines,setLines]=useState(true)
   const [dimensions,size]=useState([0,0])
@@ -21,6 +22,9 @@ function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing
   const factor=Math.min((dimensions[0]-44)/w,(dimensions[1]-44)/h)*zoom
   const width=w*factor,height=h*factor
   const ox=(dimensions[0]-width)/2+pan[0],oy=(dimensions[1]-height)/2+pan[1]
+  const cx = island && ox + (island.u + island.pose.du)*width
+  const vCenter = island && island.v + island.pose.dv
+  const cy = island && oy + (texture?.flipY ? 1-vCenter : vCenter)*height
   function fit(){setZoom(1);setPan([0,0])}
   useEffect(()=>{
     const el=ref.current
@@ -53,33 +57,112 @@ function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing
       }
       if(sel.ids.size<350)for(const id of sel.ids){ctx.fillStyle='#d5bcff';ctx.fillRect(x(id)-2,y(id)-2,4,4)}
     }
-  },[width,height,ox,oy,t,sel,rev,lines,image,texture,frame])
+  },[width,height,ox,oy,t,sel,rev,lines,image,texture,frame,island?.pose])
   const pointer=e=>{
     const rect=ref.current.getBoundingClientRect()
     const u=(e.clientX-rect.x-ox)/width,v=(e.clientY-rect.y-oy)/height
     return [u,texture?.flipY?1-v:v]
   }
   function down(e){
-    ref.current.setPointerCapture(e.pointerId)
-    const start={x:e.clientX,y:e.clientY,pan}
-    if(e.button!==0||!editing||!uv){drag.current=start;return}
-    const found=hitTest(t,uv,...pointer(e),mode,10/width)
-    if(e.shiftKey)for(const id of sel.ids)found.ids.add(id)
-    select(found)
-    if(found.ids.size)drag.current={...start,ids:found.ids,before:uv.array.slice()}
+    if (drag.current) return
+    // Commit a typed value before taking the next gesture's starting pose.
+    if(document.activeElement?.matches('.transform-value input'))document.activeElement.blur()
+    const handle = e.target.closest('[data-handle]')?.dataset.handle
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const start = {id:e.pointerId,x:e.clientX,y:e.clientY,pan}
+    if (e.button!==0 || !editing || !uv) {
+      drag.current={...start,kind:'pan'}
+      return
+    }
+    if (handle && island) {
+      const rect=ref.current.getBoundingClientRect()
+      const a=e.clientX-rect.x-cx, b=e.clientY-rect.y-cy
+      drag.current={...start,kind:handle,island,before:island.pose,a,b,
+        lastX:a,lastY:b,angle:island.pose.angle}
+      return
+    }
+    let found=hitTest(t,uv,...pointer(e),mode,10/width)
+    // A hit on an already selected island moves the whole selection. Never
+    // mutate a Set owned by the topology when extending the selection.
+    if (island && found.ids.size && [...found.ids].every(id=>sel.ids.has(id))) {
+      found=sel
+    } else {
+      if(e.shiftKey)found.ids=new Set([...sel.ids,...found.ids])
+      select(found)
+    }
+    if (!found.ids.size) return
+    drag.current=mode==='Island' ? {...start,kind:'move'} :
+      {...start,kind:'vertices',ids:found.ids,before:uv.array.slice()}
   }
   function move(e){
     const g=drag.current
-    if(!g)return
+    if (!g || g.id!==e.pointerId) return
     const dx=e.clientX-g.x,dy=e.clientY-g.y
-    if(!g.before){setPan([g.pan[0]+dx,g.pan[1]+dy]);return}
-    if(!g.moved&&Math.hypot(dx,dy)<2)return
+    if (g.kind==='pan'){setPan([g.pan[0]+dx,g.pan[1]+dy]);return}
+    if (!g.moved && Math.hypot(dx,dy)<2) return
     g.moved=true
     const delta=v=>snap?Math.round(v/factor)*factor:v
-    transform(uv,g.before,g.ids,delta(dx)/width,delta(dy)/height*(texture?.flipY?-1:1))
-    setFrame(i=>i+1);update()
+    const du=delta(dx)/width,dv=delta(dy)/height*(texture?.flipY?-1:1)
+    if (g.kind==='vertices'){
+      transform(uv,g.before,g.ids,du,dv)
+      setFrame(i=>i+1)
+    } else {
+      // A pointer-down can also start a new selection, resolved by this frame.
+      g.island ??= island
+      if (!g.island) return
+      g.before ??= g.island.pose
+      const next={...g.before}
+      if(g.kind==='move'){
+        next.du+=du
+        next.dv+=dv
+      } else if (g.kind==='scale'){
+        const ratio=Math.hypot(g.a+dx,g.b+dy)/Math.hypot(g.a,g.b)
+        next.scale=Math.max(.0000001,Math.min(1e5,next.scale*ratio))
+      } else {
+        // Accumulate unsnapped increments so crossing 180° and releasing
+        // Shift mid-turn are continuous, even on a second revolution.
+        const x=g.a+dx,y=g.b+dy
+        if(Math.hypot(x,y)<1)return
+        g.angle=rotateByPointer(g.angle,g.lastX,g.lastY,x,y)
+        g.lastX=x
+        g.lastY=y
+        next.angle=e.shiftKey?Math.round(g.angle/15)*15:g.angle
+      }
+      g.island.apply(next)
+      refresh()
+    }
+    update()
   }
-  function finish(){if(drag.current?.moved)commit(drag.current.before);drag.current=null}
+  function finish(e,cancel=false){
+    const g=drag.current
+    if (!g || (e.pointerId!=null && e.pointerId!==g.id))return
+    drag.current=null
+    if (!g.moved)return
+    if (g.island){
+      if(cancel){
+        g.island.apply(g.before)
+        refresh()
+        update()
+      }else if (Object.keys(g.before).some(key=>g.before[key]!==g.island.pose[key])) {
+        record(g.island.command(g.before,g.island.pose))
+      }
+    } else if(g.kind==='vertices'){
+      if(!cancel)commit(g.before)
+      else {
+        uv.array.set(g.before);uv.needsUpdate=true
+        setFrame(i=>i+1);update()
+      }
+    }
+  }
+  useEffect(()=>{
+    function key(e){
+      if(!drag.current)return
+      if(e.key==='Escape')finish(e,true)
+      if(e.ctrlKey||e.metaKey)e.preventDefault()
+    }
+    window.addEventListener('keydown',key,true)
+    return ()=>window.removeEventListener('keydown',key,true)
+  })
   const adjust=f=>setZoom(z=>Math.max(.15,Math.min(16,z*f)))
   return <section className="atlas">
     <div className="bar"><span>{editing?'UV Editor':'Texture preview'}</span><div className="tools">
@@ -87,7 +170,13 @@ function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing
       <button title="Zoom out" onClick={()=>adjust(.8)}><Minus/></button>{Math.round(zoom*100)}%
       <button title="Zoom in" onClick={()=>adjust(1.25)}><Plus/></button><button title="Fit texture" onClick={fit}><FrameCorners/></button>
     </div></div>
-    <canvas ref={ref} aria-label="UV canvas" onContextMenu={e=>e.preventDefault()} onWheel={e=>adjust(e.deltaY<0?1.12:1/1.12)} onPointerDown={down} onPointerMove={move} onLostPointerCapture={finish} onPointerUp={finish}/>
+    <div className="atlas-surface" onContextMenu={e=>e.preventDefault()}
+      onWheel={e=>{if(!drag.current)adjust(e.deltaY<0?1.12:1/1.12)}}
+      onPointerDown={down} onPointerMove={move} onPointerUp={finish}
+      onPointerCancel={e=>finish(e,true)} onLostPointerCapture={e=>finish(e,true)}>
+      <canvas ref={ref} aria-label="UV canvas"/>
+      {island && lines && factor>0 && <IslandBox {...{island,cx,cy,factor,dimensions}}/>}
+    </div>
     <div className="caption">{image?w+' × '+h+' px':'No texture'}<span>{uv?t.groups.size+' UV islands':'No UV set'}</span></div>
   </section>
 }
@@ -183,6 +272,15 @@ export function Editor({asset,index,editing,rev,record,notify,update,pick,childr
   const channels=Object.keys(attrs).filter(k=>/^uv\d*$/.test(k))
   const uv=attrs[channel==='auto'?attrName(texture?.channel):channel]
   const t=useMemo(()=>uv&&topology(mesh.geometry,uv),[mesh,uv,rev])
+  const [,refresh]=React.useReducer(n=>n+1,0)
+  const image=texture?.image
+  const island=useMemo(()=>editing && mode==='Island' && uv && sel.ids.size
+    ? new IslandTransform(uv,sel.ids,image?.width||1024,image?.height||1024,texture?.flipY)
+    : null,[editing,mode,uv,sel,image,texture])
+  // Undoing a command from a prior selection invalidates this selection's basis.
+  useLayoutEffect(()=>{
+    if(island && island.version!==uv.version) select(s=>({...s}))
+  },[rev,island,uv])
   function choose(i){setPart(i);setMi(0);setKey('map');Channel('auto');select(empty())}
   useEffect(()=>choose(0),[index])
   useEffect(()=>{select(empty())},[uv,mode,mesh,editing])
@@ -200,6 +298,11 @@ export function Editor({asset,index,editing,rev,record,notify,update,pick,childr
     record({undo:()=>set(before),redo:()=>set(after)})
   }
   function adjust(x,y,d=0,s=1){
+    if(island){
+      const pose=island.pose
+      record(island.command(pose,{...pose,du:pose.du+x/island.width,dv:pose.dv+y/island.height}))
+      return
+    }
     const prev=uv.array.slice()
     transform(uv,prev,sel.ids,x/(texture?.image?.width||1024),y/(texture?.image?.height||1024),d,s)
     commit(prev)
@@ -214,7 +317,7 @@ export function Editor({asset,index,editing,rev,record,notify,update,pick,childr
   return <>
     <div className="editwork">
       {React.cloneElement(children,{selection})}
-      <Atlas {...{mesh,texture,t,uv,sel,select,mode,snap,commit,update,rev,editing}}/>
+      <Atlas {...{mesh,texture,t,uv,sel,select,mode,snap,commit,update,rev,editing,island,record,refresh}}/>
     </div>
     <aside className="inspector">
       <div className="section">
@@ -235,8 +338,9 @@ export function Editor({asset,index,editing,rev,record,notify,update,pick,childr
         <h3>Transform</h3>
         <label className="row">Step (px)<input type="number" min="1" value={amount} onChange={e=>Amount(+e.target.value)}/></label>
         <fieldset disabled={!sel.ids.size}><div className="seg">{[['−U',-1,0],['+U',1,0],['−V',0,-1],['+V',0,1]].map(([l,x,y])=><button key={l} onClick={()=>adjust(amount*x,amount*y)}>{l}</button>)}</div>
+        {mode==='Island'?<IslandFields island={island} record={record}/>:<>
         <div className="seg">{[-90,-5,5,90].map(d=><button key={d} onClick={()=>adjust(0,0,d)}>{d}°</button>)}</div>
-        <div className="seg">{[.9,1.1].map(s=><button key={s} onClick={()=>adjust(0,0,0,s)}>Scale {s}×</button>)}</div></fieldset>
+        <div className="seg">{[.9,1.1].map(s=><button key={s} onClick={()=>adjust(0,0,0,s)}>Scale {s}×</button>)}</div></>}</fieldset>
         {mode==='Edge'&&<><p>{mate?'Align this edge to its mesh neighbour. Check for texture stretch.':'Select a split edge with one matching neighbour.'}</p><button className="primary" disabled={!mate} onClick={stitch}>Stitch edge</button></>}
       </div></>:<div className="section"><p>This mesh has no coordinates for the selected UV set.</p></div>):
       <TextureTools {...{texture,mesh,asset,slot,mat,record,notify,update,rev}}/>}

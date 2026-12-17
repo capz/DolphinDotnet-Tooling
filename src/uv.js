@@ -140,3 +140,65 @@ export function padTexture(ctx,meshes,texture,padding){
   dilate(pixels.data,occupied,w,h,padding)
   ctx.putImageData(pixels,0,0)
 }
+
+// A selection retains its original texel-space extents until it is deselected.
+// Recompute from that snapshot on every input, never from the previous frame.
+export class IslandTransform {
+  constructor(uv, ids, width, height, flipY = false) {
+    this.uv = uv
+    this.version = uv.version
+    this.width = width
+    this.height = height
+    this.vScale = flipY ? -height : height
+    this.ids = [...ids]
+    this.base = new Float32Array(ids.size * 2)
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+    this.ids.forEach((id, i) => {
+      const u = uv.getX(id), v = uv.getY(id)
+      this.base[2*i] = u
+      this.base[2*i+1] = v
+      left = Math.min(left, u)
+      right = Math.max(right, u)
+      top = Math.min(top, v)
+      bottom = Math.max(bottom, v)
+    })
+    this.u = (left + right) / 2
+    this.v = (top + bottom) / 2
+    this.spanX = (right - left) * width
+    this.spanY = (bottom - top) * height
+    this.pose = {scale: 1, angle: 0, du: 0, dv: 0}
+  }
+
+  apply(pose) {
+    const {scale, angle, du, dv} = pose
+    if (!(scale > 0) || ![scale, angle, du, dv].every(Number.isFinite)) {
+      throw new RangeError('Scale must be positive and all transform values must be finite.')
+    }
+    const radians = (angle % 360) * Math.PI / 180
+    const c = Math.cos(radians) * scale, s = Math.sin(radians) * scale
+    // Rotation is clockwise on screen for both GLB and vertically flipped FBX maps.
+    this.ids.forEach((id, i) => {
+      if (scale === 1 && radians === 0) {
+        this.uv.setXY(id, this.base[2*i] + du, this.base[2*i+1] + dv)
+        return
+      }
+      const x = (this.base[2*i] - this.u) * this.width
+      const y = (this.base[2*i+1] - this.v) * this.vScale
+      this.uv.setXY(id,
+        this.u + du + (c*x - s*y) / this.width,
+        this.v + dv + (s*x + c*y) / this.vScale)
+    })
+    this.pose = pose
+    this.uv.needsUpdate = true
+    this.version = this.uv.version
+  }
+
+  command(before, after) {
+    return {undo: () => this.apply(before), redo: () => this.apply(after)}
+  }
+}
+
+export function rotateByPointer(startAngle, startX, startY, x, y) {
+  const turn = Math.atan2(startX*y - startY*x, startX*x + startY*y)
+  return startAngle + turn * 180 / Math.PI
+}

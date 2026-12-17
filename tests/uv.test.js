@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {BufferGeometry,Float32BufferAttribute} from 'three'
-import {dilate,hitTest,topology,transform} from '../src/uv.js'
+import {dilate,hitTest,topology,transform,IslandTransform,rotateByPointer} from '../src/uv.js'
 function square(split){
   const g=new BufferGeometry()
   g.setAttribute('position',new Float32BufferAttribute([0,0,0,1,0,0,0,1,0, 0,1,0,1,0,0,1,1,0],3))
@@ -36,4 +36,54 @@ test('Padding respects other islands, transparent texels, image borders and radi
   assert.deepEqual([...colors.slice(0,4)],[255,0,0,255])
   assert.deepEqual([...colors.slice(8*4,9*4)],[0,0,255,0])
   assert.equal(mask[5],0);assert.equal(mask[10],0)
+})
+
+test('Island scaling and rotation share a fixed bounds center in texels, even on a flipped rectangular map',()=>{
+  for (const flip of [false,true]) {
+    const uv = new Float32BufferAttribute([.25,.25, .375,.25, .25,.75, .25,.25, .9,.4],2)
+    const start = uv.array.slice()
+    const island = new IslandTransform(uv,new Set([0,1,2,3]),2048,512,flip)
+    assert.equal(island.u,.3125)
+    assert.equal(island.v,.5)
+    const before = island.pose
+    const action = island.command(before,{...before,scale:.5,angle:90,du:.125,dv:-.125})
+    action.redo()
+    const edited = uv.array.slice()
+    // A horizontal 256-texel edge becomes a vertical 128-texel edge.
+    assert.equal(uv.getY(1)-uv.getY(0),flip?-.25:.25)
+    assert.equal(uv.getX(1),uv.getX(0))
+    assert.equal(uv.getX(2)-uv.getX(0),flip?.0625:-.0625)
+    assert.equal((uv.getX(1)+uv.getX(2))/2,.4375)
+    assert.equal((uv.getY(1)+uv.getY(2))/2,.375)
+    assert.deepEqual(edited.slice(6,8),edited.slice(0,2))
+    assert.deepEqual(edited.slice(8),start.slice(8))
+    action.undo()
+    assert.deepEqual(uv.array,start)
+    action.redo()
+    assert.deepEqual(uv.array,edited)
+  }
+})
+test('Absolute inputs use the original selection, even after many previews',()=>{
+  const [g,uv]=square(true)
+  const ids=topology(g,uv).island(1)
+  const island=new IslandTransform(uv,ids,1237,645)
+  const start=uv.array.slice(), identity=island.pose
+  for(let i=1;i<=200;i++)island.apply({...identity,scale:1/i,angle:i*2.7})
+  assert.deepEqual(uv.array.slice(0,6),start.slice(0,6))
+  const final={...identity,scale:1.75,angle:-46.3}
+  island.apply(final)
+  const edited=uv.array.slice()
+  island.apply(identity)
+  assert.deepEqual(uv.array,start)
+  island.apply(final)
+  assert.deepEqual(uv.array,edited)
+  for(const scale of [0,-1,Infinity,NaN])assert.throws(()=>island.apply({...identity,scale}),RangeError)
+  assert.throws(()=>island.apply({...identity,angle:NaN}),RangeError)
+  assert.deepEqual(uv.array,edited)
+})
+test('Pointer rotation measures clockwise turns, including across angle wraps',()=>{
+  assert.equal(rotateByPointer(0,0,-1,1,0),90)
+  assert.equal(rotateByPointer(0,0,-1,-1,0),-90)
+  assert.ok(Math.abs(rotateByPointer(0,-1,.01,-1,-.01)-1.14588)<.001)
+  assert.equal(rotateByPointer(315,-1,-1,1,0),450)
 })

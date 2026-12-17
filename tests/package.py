@@ -20,7 +20,7 @@ with ZipFile(release/'Texel-Windows-x64.zip') as archive:
     for f in item.get(section,{}):
      if f.endswith('.dll') and 'Texel/'+Path(f).name not in files:missing.add(f)
   assert not missing,missing
- for part in ['web/index.html','web/face.png','web/enamel.png','README.txt','Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','DolphinDotNet.Assets.dll','DolphinDotNet.Core.dll','DolphinDotNet.Imaging.dll','CorrespondingSource/DolphinDotNet/tools/DolphinDotNet.Assets/ModelConverter.cs']:
+ for part in ['web/index.html','web/face.png','web/enamel.png','README.txt','LICENSE.txt','Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','DolphinDotNet.Assets.dll','DolphinDotNet.Core.dll','DolphinDotNet.Imaging.dll','CorrespondingSource/DolphinDotNet/tools/DolphinDotNet.Assets/ModelConverter.cs']:
   assert 'Texel/'+part in files
  print('Windows archive dependencies present. x64 PE checks passed.')
 if (release/'Field-Radio-Example.zip').exists():

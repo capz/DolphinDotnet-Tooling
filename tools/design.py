@@ -30,7 +30,7 @@ def start(n,mode,title,subtitle):
  text(39,138,subtitle,15,body)
 def finish():
  rect(38,708,1004,1,'#414150');text(38,735,'TEXEL     /     DESIGN  &  ENGINEERING',10,dim,'Bold')
- text(789,735,'DEVELOPMENT BUILD     /     0.1.0',10,dim,'Bold')
+ text(789,735,'DEVELOPMENT BUILD     /     0.1.1',10,dim,'Bold')
  c.showPage()
 def section(x,y,w,label,copy):
  text(x,y,label,17,accent,'Bold')
@@ -51,10 +51,10 @@ view(2,'Texture','Resize the image and keep the UV layout','Changing the number 
  ('Choose the scope','Click a mesh and choose its map. Keep linked editing on to update every mesh using that texture in the same slot. Turn it off for an independent copy.'),
  ('Reduce from the master','For a 2048 px atlas, try 512 px first. Smooth filtering suits painted surfaces. Nearest keeps hard pixel edges. Save full resolution before reducing it.'),
  ('Protect the borders','Use an 8 px starting margin. Check narrow gaps at game distance. If the image repeats beyond the atlas, disable padding and verify the wrap. Ctrl+Z reverses the operation.')])
-view(3,'UV Editor','Inspect a seam while moving the UVs','The lavender selection connects the atlas to the same part of the 3D model.','uv',[
- ('Select and adjust','Choose a vertex, edge or island. Drag it directly or use the pixel steps, rotations and scale buttons. Shift extends a selection. The GPU reads the edited coordinates on the next redraw.'),
- ('Repair a split','Choose Edge, then select a shared geometric edge split in UV space. Stitch aligns the selected side to its opposite. Check for texture stretch before keeping it.'),
- ('Know the boundary','Stitching changes sampling. It does not repaint moved artwork. Overlapping charts, incompatible edge colors and hard normal splits can still cause visible seams.')])
+view(3,'UV Editor','Scale and rotate a UV island','The radio grille is scaled to 75% and rotated 30° around its center. The model updates as you drag.','uv-transformed',[
+ ('Transform an island','Choose Island and click a chart. Drag any corner to scale uniformly. Drag the round handle to rotate. Hold Shift to snap to 15° steps. Shift-click more islands to transform them together.'),
+ ('Set exact values','Enter a percentage and angle. Use 100% and 0° to restore the initial size and orientation for this selection. Escape cancels a drag. Ctrl+Z reverses one edit.'),
+ ('Inspect the seam','Moving UVs changes the sampled image. In Edge mode, Stitch aligns a split to its matching edge. Check for texture stretch and color discontinuities on the model.')])
 start(4,'Technical design','One scene document feeds every view','Use a Windows shell around a local, GPU-rendered editor. Keep the asset compiler in a separate process.')
 for i,(name,desc) in enumerate([('01    Read','GLTFLoader or FBXLoader'),('02    Edit','Three.js scene and UVs'),('03    Stage','Embedded GLB per LOD'),('04    Compile','DolphinDotNet.Assets')]):
  x=38+253*i;rect(x,174,245,81,panel);rect(x,174,245,3,accent)
@@ -62,7 +62,7 @@ for i,(name,desc) in enumerate([('01    Read','GLTFLoader or FBXLoader'),('02   
 left=[
  ('Desktop boundary','A .NET 8 WinForms process opens bundled assets in Microsoft Edge WebView2. WebGL 2 renders the scene. Drop and open actions read user-selected files. No service, upload or account is required.'),
  ('LOD and texture scope','Keep FBX LodGroup child order. Otherwise use LOD numbers from ancestor names. Common meshes appear in every level. Geometry gets independent UV buffers. Reuse shared maps until the artist requests a local copy.'),
- ('Undo and live display','Store one command per drag or image operation, up to 25 commands. Reuse the same arrays in the visible model. Exclude the studio lights, ground plane and selection overlays from exports.')]
+ ('Island transforms and history','Use the original UVs and bounds center. Apply one scale and rotation in texture pixels, accounting for the vertical axis on FBX. Write the result to the live mesh. Store one command per drag, up to 25 commands.')]
 right=[
  ('Topology and seam handling','Join triangles into islands across edges whose position and UV endpoints agree. Treat duplicated corners with identical position and UV as a unit. Stitch only across a geometric pair with two incident faces. Inspect coincident geometry manually.'),
  ('Texture filtering','Rasterize the occupied triangle mask. Before smooth reduction, grow edge colors into unused pixels. Filter, then extend the result again. Padding stops at occupied pixels. A shrinking mip chain will eventually consume a narrow gutter.'),

@@ -18,12 +18,13 @@ with bundle('Texel-Windows-x64.zip') as z:
  for f in paths(runtime):
   if f.suffix not in {'.pdb','.xml'}:z.write(f,f.relative_to(release))
  z.write('README.md','Texel/README.txt')
+ z.write('LICENSE','Texel/LICENSE.txt')
  z.write(release/'Texel-Design.pdf','Texel/Texel-Design.pdf')
  compiler(z,'Texel/CorrespondingSource/')
 with bundle('Texel-Source.zip') as z:
  for dir in ('docs','src','tools','windows','tests','public'):
   for f in paths(Path(dir)):z.write(f,'Texel/'+str(f))
- for f in ['.gitignore','README.md','design-qa.md','index.html','package.json','package-lock.json','vite.config.js']:z.write(f,'Texel/'+f)
+ for f in ['.gitignore','LICENSE','README.md','design-qa.md','index.html','package.json','package-lock.json','vite.config.js']:z.write(f,'Texel/'+f)
  compiler(z,'')
 if len(sys.argv)>3:
  inputs=Path(sys.argv[2])
@@ -36,7 +37,7 @@ if len(sys.argv)>3:
    z.write(packages/name,'assets/'+name)
   z.writestr('README.txt','''Field radio / Texel sample
 Open Field_Radio.fbx to compare all three detail levels. The original model uses an embedded 2048 px atlas.
-Field_Radio_edited.glb is the saved scene after resizing to 256 px and applying seam padding.
+Field_Radio_edited.glb is the saved scene after resizing to 256 px and applying seam padding. On LOD 2 the speaker grille UV island has been scaled to 75% and rotated 30 degrees clockwise.
 The assets directory contains three individual DolphinDotNet files compiled from the edited FBX scene. Mount the SD volume and load one package at a time.
 
 using var model = await Dolphin.Graphics.Model.LoadAsync("sd:/assets/Field_Radio_LOD0.dndmodel");
