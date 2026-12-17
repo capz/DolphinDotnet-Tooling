@@ -23,9 +23,18 @@ function fingerprint(asset){
   return asset.meshes.flatMap(m=>[m.geometry,m.material,...Object.entries(m.geometry.attributes)
     .filter(([name])=>/^uv\d*$/.test(name)).map(([,uv])=>uv.version),...textures(m)])
 }
-export function remember(output,session,config){
+export function remember(output,session,config,view,edited=false){
   const weights=session.levels.map(parts=>parts.map(p=>p.weights.slice()))
-  archive.set(output,{source:session.source,config,weights,stamp:fingerprint(output)})
+  const order=session.levels.map((parts,i)=>parts.map(p=>session.display.variants[i].list.indexOf(p.mesh)))
+  archive.set(output,{source:session.source,config,weights,order,view,stamp:edited?null:fingerprint(output)})
+}
+
+export function appliedOptimization(asset){
+  const saved=archive.get(asset)
+  if(!saved)return null
+  const stamp=fingerprint(asset)
+  const current=saved.stamp?.length===stamp.length&&stamp.every((v,i)=>v===saved.stamp[i])
+  return {...saved,edited:!current}
 }
 
 function materialFaces(mesh,count){
@@ -66,21 +75,23 @@ function part(mesh,prev,graphs){
 }
 
 export function optimizerSession(asset){
-  const saved=archive.get(asset)
-  const stamp=saved&&fingerprint(asset)
-  const recipe=saved&&saved.stamp.length===stamp.length&&stamp.every((v,i)=>v===saved.stamp[i])?saved:null
-  const source=recipe?.source||asset
+  const recipe=appliedOptimization(asset)
+  const source=recipe&&!recipe.edited?recipe.source:asset
   const single=source.variants.length===1
   const variants=single?Array.from({length:4},(_,i)=>({...source.variants[0],id:i,label:'LOD '+i})):source.variants
   const graphs=new Map()
-  const levels=variants.map((v,i)=>v.list.filter(m=>textures(m).length).map((m,j)=>{
+  const levels=variants.map((v,i)=>v.list.flatMap((m,position)=>{
+    if(!textures(m).length)return []
     if(!graphs.has(m))graphs.set(m,new Map())
-    return part(m,recipe?.weights[i][j],graphs.get(m))
+    // UV splits and image edits keep face order. Match by mesh position
+    // even if a previously untextured mesh just gained a color map.
+    const j=recipe?.order[i].indexOf(position)
+    return [part(m,recipe?.weights[i][j],graphs.get(m))]
   }))
   const unique=new Map()
   for(const m of source.meshes)for(const t of textures(m))unique.set(t.source,area(t))
   const config=recipe?.config||{sizes:variants.map((_,i)=>preset(i)),minimum:8,fix:true}
-  return {source,display:{...source,variants},levels,config,single,
+  return {source,display:{...source,variants},levels,config,single,view:recipe?.view,
     pixels:new Map(),before:[...unique.values()].reduce((a,b)=>a+b,0)*4}
 }
 
