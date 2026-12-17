@@ -70,6 +70,7 @@ h2{font-size:1.29em;font-weight:660;letter-spacing:-.025em;line-height:1.3;margi
 h3{font-size:1.08em;font-weight:620;letter-spacing:-.02em;margin-bottom:.18em}
 .row{width:100%;gap:6px;justify-content:space-between;font-size:.98em}
 .row select{width:62%;font-size:.98em}
+.missing-base .row select{width:75%}
 .row input[type=number]{width:39%}
 .toggle{cursor:pointer;min-height:1.5em}
 .toggle input{appearance:none;cursor:pointer;width:2.48em;height:1.38em;background:#5d5c6e;padding:.16em;margin:0;border-radius:25px;flex-shrink:0}
@@ -106,15 +107,15 @@ footer button{margin-left:auto;font-size:.94em;color:var(--muted)}
 .seg button.active{background:#49365f;border-color:var(--accent);color:#e6cfff}
 .selection-modes button{font-size:.88em;padding-inline:.15em}
 .selection-modes button:nth-child(3){flex:1.2}
-.polygon-tools .section{padding-block:clamp(8px,1.35vh,21px);gap:clamp(6px,1vh,13px)}
-.polygon-tools p{font-size:.86em;line-height:1.36}
-.polygon-tools .toggle+p{margin-top:-.28em}
-.polygon-tools .toggle input:disabled{opacity:.5}
+.uv-tools .section{padding-block:clamp(8px,1.35vh,21px);gap:clamp(6px,1vh,13px)}
+.uv-tools p{font-size:.86em;line-height:1.36}
+.uv-tools .toggle+p{margin-top:-.28em}
+.uv-tools .toggle input:disabled{opacity:.5}
 @media(max-height:780px){
-  .polygon-tools .section{padding-block:6px;gap:5px}
-  .polygon-tools fieldset{gap:5px}
-  .polygon-tools :is(.row select,input[type=number],.seg button,.wide){padding-block:.24em}
-  .polygon-tools :is(h2,h3){margin:0}
+  .uv-tools .section{padding-block:6px;gap:5px}
+  .uv-tools fieldset{gap:5px}
+  .uv-tools :is(.row select,input[type=number],.seg button,.wide){padding-block:.24em}
+  .uv-tools :is(h2,h3){margin:0}
 }
 fieldset{border:0;padding:0;display:grid;gap:.6em;margin:0}
 p{color:var(--muted);font-size:.91em;line-height:1.48}

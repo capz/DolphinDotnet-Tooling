@@ -95,7 +95,7 @@ with sync_playwright() as pw:
     button('Polygon').click()
     auto=page.get_by_role('switch',name='Auto-fix seams')
     surface=page.get_by_role('switch',name='Drag texture in 3D')
-    status=page.locator('.polygon-tools [role=status]')
+    status=page.locator('.uv-tools [role=status]')
     expect(auto).not_to_be_checked()
     page.mouse.click(158,526)
     expect(status).to_contain_text('1 polygon selected')

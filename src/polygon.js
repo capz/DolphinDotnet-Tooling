@@ -1,5 +1,5 @@
 import {BufferAttribute,BufferGeometry} from 'three'
-import {IslandTransform} from './uv.js'
+import {UVTransform} from './uv.js'
 
 // Preserve the raw integer components of normalized attributes, including
 // interleaved colors, skin indices, extra UV channels and morph targets.
@@ -60,13 +60,9 @@ export function polygonSelection(graph,polygons) {
 // A click is read-only. Split lazily on the first actual transform. Going
 // back to the starting pose (including Escape and undo) restores the index
 // and every original attribute, so repeated edits do not grow the mesh.
-export class PolygonTransform extends IslandTransform {
-  constructor(mesh,uv,selection,texture) {
-    super(uv,selection.ids,texture?.image?.width||1024,texture?.image?.height||1024,texture?.flipY)
-    this.mesh=mesh
-    this.texture=texture
-    this.sourceTexture=texture
-    this.sourceMaterial=mesh.material
+export class PolygonTransform extends UVTransform {
+  constructor(mesh,uv,selection,texture,slot='map') {
+    super(mesh,uv,selection,texture,slot)
     this.original=mesh.geometry
     this.channel=Object.keys(this.original.attributes).find(key=>this.original.attributes[key]===uv)
     this.polygons=selection.polygons
@@ -83,8 +79,5 @@ export class PolygonTransform extends IslandTransform {
       this.pose=pose
       this.version=this.uv.version
     }else super.apply(pose)
-  }
-  command(before,after) {
-    return {...super.command(before,after),polygon:this}
   }
 }

@@ -1,9 +1,9 @@
 import React,{useEffect,useLayoutEffect,useRef,useState,useMemo} from 'react'
 import {ArrowsOutCardinal,ArrowsClockwise,FrameCorners,LinkSimple,LinkSimpleBreak,Minus,Plus,SelectionAll,UploadSimple,DownloadSimple,Eye,EyeSlash,MagnifyingGlassPlus} from '@phosphor-icons/react'
-import {attrName,topology,transform,hitTest,padTexture,IslandTransform,rotateByPointer} from './uv'
+import {attrName,topology,transform,hitTest,padTexture,UVTransform,rotateByPointer} from './uv'
 import {IslandBox,IslandFields} from './IslandTools'
 import {polygonSelection,PolygonTransform} from './polygon'
-import {canFix,withSeamFix} from './polygonSeams'
+import {canFix,withSeamFix} from './uvSeams'
 import {correctSeams} from './seams'
 import {AtlasBrush,FeatherTools,FeatherSession} from './FeatherBrush'
 import {surfaceDrag} from './surface'
@@ -19,7 +19,7 @@ export function Dropdown({label,value,values,set}){
   </select></label>
 }
 const empty=()=>({ids:new Set(),edge:[]})
-function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing,island,record,refresh,brush}){
+function Atlas({uv,texture,mesh,t,sel,select,mode,snap,update,rev,editing,island,record,refresh,brush}){
   const [frame,setFrame]=useState(0)
   const ref=useRef(),drag=useRef(),[zoom,setZoom]=useState(1),[pan,setPan]=useState([0,0]),[lines,setLines]=useState(true)
   const [dimensions,size]=useState([0,0])
@@ -99,18 +99,19 @@ function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing
       if(sel.polygons?.has(face))found=sel
       else{
         if(e.shiftKey&&sel.polygons)found=polygonSelection(t,new Set([...sel.polygons,face]))
-        found.basis=new PolygonTransform(mesh,uv,found,texture)
-        select(found)
+        found=select(found)
       }
     }else if (island && found.ids.size && [...found.ids].every(id=>sel.ids.has(id))) {
       found=sel
     } else {
       if(e.shiftKey)found.ids=new Set([...sel.ids,...found.ids])
-      select(found)
+      const same=found.ids.size===sel.ids.size&&[...found.ids].every(id=>sel.ids.has(id))
+      if(same&&sel.basis)found.basis=sel.basis
+      found=select(found)
     }
     if (!found.ids.size) return
-    drag.current=mode==='Island'||mode==='Polygon' ? {...start,kind:'move',island:found.polygons?found.basis:null} :
-      {...start,kind:'vertices',ids:found.ids,before:uv.array.slice()}
+    drag.current=mode==='Island'||mode==='Polygon' ? {...start,kind:'move',island:found.basis} :
+      {...start,kind:'vertices',basis:found.basis,ids:found.ids,before:uv.array.slice()}
   }
   function move(e){
     const g=drag.current
@@ -125,9 +126,6 @@ function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing
       transform(uv,g.before,g.ids,du,dv)
       setFrame(i=>i+1)
     } else {
-      // A pointer-down can also start a new selection, resolved by this frame.
-      g.island ??= island
-      if (!g.island) return
       g.before ??= g.island.pose
       const next={...g.before}
       if(g.kind==='move'){
@@ -165,9 +163,10 @@ function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing
         record(g.island.command(g.before,g.island.pose))
       }
     } else if(g.kind==='vertices'){
-      if(!cancel)commit(g.before)
+      const command=g.basis.coordinateCommand(g.before)
+      if(!cancel)record(command)
       else {
-        uv.array.set(g.before);uv.needsUpdate=true
+        command.undo()
         setFrame(i=>i+1);update()
       }
     }
@@ -203,7 +202,11 @@ function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing
 function replaceTexture({texture,mesh,asset,slot,mat,record},image,shared,users){
   const next=texture?texture.clone():new T.Texture()
   next.source=new T.Source(image)
-  if(!texture){next.flipY=/\.fbx$/i.test(asset.name);next.colorSpace=T.SRGBColorSpace}
+  if(!texture){
+    next.flipY=/\.fbx$/i.test(asset.name)
+    next.colorSpace=T.SRGBColorSpace
+    if(!mesh.geometry.attributes.uv&&mat.emissiveMap)next.channel=mat.emissiveMap.channel
+  }
   next.name=texture?.name||'BaseColor'
   next.needsUpdate=true
   const apply=m=>{const b=m.clone();b[slot]=next;b.needsUpdate=true;return b}
@@ -268,7 +271,7 @@ function TextureTools({texture,mat,mesh,asset,slot,record,notify,uv,t}){
     c.toBlob(b=>saveBlob(b,asset.stem+'_'+slot+'.png'))
   }
   return <>
-    <div className="section">
+    {original&&<div className="section">
       <h3>Resize texture</h3>
       <div className="dims"><label>Width<input type="number" value={w||''} onChange={e=>{W(+e.target.value);if(lock)H(Math.round(+e.target.value/ratio))}}/></label>
       <button title="Lock aspect ratio" className={lock?'on':''} onClick={()=>Lock(!lock)}>{lock?<LinkSimple/>:<LinkSimpleBreak/>}</button>
@@ -281,8 +284,8 @@ function TextureTools({texture,mat,mesh,asset,slot,record,notify,uv,t}){
       <Switch value={protect} set={Protect}>Seam padding</Switch>
       {protect&&<label className="row">Padding (px)<input type="number" min="0" max="64" value={padding} onChange={e=>Pad(Math.max(0,Math.min(64,Math.floor(+e.target.value))))}/></label>}
       {users.length>1&&<Switch value={shared} set={Share}>All {users.length} linked meshes</Switch>}
-      <button className="primary" disabled={!original} onClick={resize}>Apply resize</button>
-    </div>
+      <button className="primary" onClick={resize}>Apply resize</button>
+    </div>}
     <div className="section">
       <input hidden ref={file} type="file" accept="image/png,image/jpeg,image/webp" onChange={async e=>{
         const f=e.target.files[0];if(!f)return
@@ -291,61 +294,68 @@ function TextureTools({texture,mat,mesh,asset,slot,record,notify,uv,t}){
           const canvas=document.createElement('canvas')
           canvas.width=source.width;canvas.height=source.height
           canvas.getContext('2d').drawImage(source,0,0)
-          source.close();replace(canvas);notify('Texture replaced')
+          source.close();replace(canvas);notify(original?'Texture replaced':'Base color texture added')
         }catch{notify('Unable to decode the image.')}
         e.target.value=''
       }}/>
       <button className="wide" onClick={()=>file.current.click()}><UploadSimple/>{original?'Replace image':'Add image'}</button>
-      <button className="wide" disabled={!original} onClick={download}><DownloadSimple/>Save PNG</button>
+      {original&&<button className="wide" onClick={download}><DownloadSimple/>Save PNG</button>}
     </div>
   </>
 }
 
 const mapsFor=mat=>Object.keys(slots).filter(k=>mat[k]?.image)
+const defaultSlot=mat=>mat.map?.image?'map':mat.emissiveMap?.image?'emissiveMap':mapsFor(mat)[0]||'map'
+function bindSelection(found,mesh,uv,texture,slot){
+  if(!found.ids.size)return empty()
+  const Transform=found.polygons?PolygonTransform:UVTransform
+  return {...found,basis:new Transform(mesh,uv,found,texture,slot)}
+}
 
 export function Editor({asset,index,editing,rev,record:commitEdit,notify,update,drag3D,setDrag3D,brush,setBrush,refreshBrush,leaveBrush,children}){
   const list=asset.variants[index].list
-  const [part,setPart]=useState(0),[mi,setMi]=useState(0),[key,setKey]=useState('map'),[channel,Channel]=useState('auto')
-  const [mode,Mode]=useState('Island'),[sel,select]=useState(empty),[snap,Snap]=useState(false),[amount,Amount]=useState(1)
+  const [part,setPart]=useState(0),[mi,setMi]=useState(0),[key,setKey]=useState(null),[channel,Channel]=useState('auto')
+  const [mode,Mode]=useState('Island'),[sel,setSelection]=useState(empty),[snap,Snap]=useState(false),[amount,Amount]=useState(1)
   const mesh=list[part]||list[0],mat=mats(mesh)[mi]||mats(mesh)[0]
   const available=mapsFor(mat)
-  const slot=available.includes(key)?key:available[0]||'map',texture=mat[slot]
+  const missingBase=!mat.map?.image
+  // Only Texture offers an empty slot. Default to the actual imported color
+  // texture, including on materials containing Emission and data maps.
+  if(missingBase&&(!editing||!available.length))available.push('map')
+  const slot=available.includes(key)?key:defaultSlot(mat),texture=mat[slot]
   const attrs=mesh.geometry.attributes
   const channels=Object.keys(attrs).filter(k=>/^uv\d*$/.test(k))
   const uv=attrs[!editing||channel==='auto'?attrName(texture?.channel):channel]
   const t=useMemo(()=>uv&&topology(mesh.geometry,uv),[mesh,uv,rev])
   const [,refresh]=React.useReducer(n=>n+1,0)
-  const image=texture?.image
   const polygon=mode==='Polygon'
   const [autoFix,setAutoFix]=useState(false)
   useEffect(()=>setAutoFix(false),[asset])
-  const allowFix=slot==='map'&&canFix(texture,uv,mesh)
+  const allowFix=canFix(texture,uv,mesh,slot)
   function record(command){
-    commitEdit(command.polygon&&autoFix&&allowFix?withSeamFix(command,notify):command)
+    commitEdit(command.basis&&autoFix?withSeamFix(command,notify):command)
   }
   const canDrag=editing&&(mode==='Island'||polygon)&&!!uv
-  const island=useMemo(()=>{
-    if(!canDrag||!sel.ids.size)return null
-    // A pick may change mesh and start a gesture in the same pointer event.
-    if(polygon){
-      if(!sel.polygons||sel.basis?.mesh!==mesh||sel.basis.uv!==uv)return null
-      return sel.basis
-    }
-    if(sel.basis?.uv===uv&&sel.texture===texture)return sel.basis
-    return new IslandTransform(uv,sel.ids,image?.width||1024,image?.height||1024,texture?.flipY)
-  },[canDrag,uv,sel,image,texture,mesh,polygon])
-  // Undoing a command from a prior selection invalidates this selection's basis.
+  const basis=sel.basis?.mesh===mesh&&sel.basis.uv===uv?sel.basis:null
+  const island=canDrag?basis:null
+  function select(found){
+    const value=found.basis?found:bindSelection(found,mesh,uv,texture,slot)
+    setSelection(value)
+    return value
+  }
+  // An undo from an earlier selection can replace UV buffers or map
+  // bindings. Rebase against the restored data before the next gesture.
   useLayoutEffect(()=>{
-    if(!island)return
-    if(polygon&&(island.version!==uv.version||island.texture!==texture)){
-      select(s=>({...s,basis:new PolygonTransform(mesh,uv,s,texture)}))
-    }else if(island.version!==uv.version)select(s=>({...s,basis:null}))
-  },[rev,island,uv,mesh,texture,polygon])
-  function choose(i){setPart(i);setMi(0);setKey('map');Channel('auto');select(empty())}
-  useEffect(()=>choose(0),[index])
+    if(!basis)return
+    if(basis.version!==uv.version||basis.texture!==texture||basis.slot!==slot){
+      setSelection(s=>bindSelection(s,mesh,uv,texture,slot))
+    }
+  },[rev,basis,uv,mesh,texture,slot])
+  function choose(i){setPart(i);setMi(0);setKey(null);Channel('auto');setSelection(empty())}
+  useEffect(()=>choose(0),[index,asset])
   useLayoutEffect(()=>{
     if(!canDrag)setDrag3D(false)
-    select(s=>canDrag&&s.basis?.uv===uv?s:empty())
+    setSelection(s=>editing&&s.basis?.mesh===mesh&&s.basis.uv===uv?s:empty())
   },[uv,mode,mesh,editing,canDrag,setDrag3D])
   function pick(hit,extend){
     const i=list.findIndex(m=>m.geometry===hit.object.geometry)
@@ -362,21 +372,17 @@ export function Editor({asset,index,editing,rev,record:commitEdit,notify,update,
     if(!keepMap){choose(i);setMi(materialIndex)}
     if(!editing||!(mode==='Island'||polygon))return
     const targetMat=mats(target)[materialIndex]||mats(target)[0]
-    const map=keepMap?texture:targetMat[mapsFor(targetMat)[0]||'map']
+    const targetSlot=keepMap?slot:defaultSlot(targetMat)
+    const map=targetMat[targetSlot]
     const coords=keepMap?uv:target.geometry.attributes[attrName(map?.channel)]
     if(!coords)return
     const graph=keepMap?t:topology(target.geometry,coords)
-    if(polygon){
-      const found=polygonSelection(graph,new Set([...(add?sel.polygons:[]),hit.faceIndex]))
-      const basis=new PolygonTransform(target,coords,found,map)
-      select({...found,basis})
-      return {graph,basis}
-    }
-    const hitIds=graph.island(hit.faceIndex)
-    const ids=add?new Set([...sel.ids,...hitIds]):hitIds
-    const basis=new IslandTransform(coords,ids,map?.image?.width||1024,map?.image?.height||1024,map?.flipY)
-    select({ids,edge:[],basis,texture:map})
-    return {graph,basis}
+    const found=polygon
+      ?polygonSelection(graph,new Set([...(add?sel.polygons:[]),hit.faceIndex]))
+      :{ids:new Set([...(add?sel.ids:[]),...graph.island(hit.faceIndex)]),edge:[]}
+    const selected=bindSelection(found,target,coords,keepMap?texture:map,targetSlot)
+    setSelection(selected)
+    return {graph,basis:selected.basis}
   }
   function startDrag(hit,extend){
     const selected=pick(hit,extend)
@@ -406,11 +412,6 @@ export function Editor({asset,index,editing,rev,record:commitEdit,notify,update,
     setBrush(null)
     notify('Blend applied · UV layout preserved')
   }
-  function commit(before){
-    const after=uv.array.slice()
-    const set=data=>{uv.array.set(data);uv.needsUpdate=true}
-    record({undo:()=>set(before),redo:()=>set(after)})
-  }
   function adjust(x,y,d=0,s=1){
     if(island){
       const pose=island.pose
@@ -419,33 +420,37 @@ export function Editor({asset,index,editing,rev,record:commitEdit,notify,update,
     }
     const prev=uv.array.slice()
     transform(uv,prev,sel.ids,x/(texture?.image?.width||1024),y/(texture?.image?.height||1024),d,s)
-    commit(prev)
+    record(basis.coordinateCommand(prev))
   }
   function selectAll(){
     if(!polygon)return select({ids:new Set(Array.from({length:uv.count},(_,i)=>i)),edge:[]})
     const found=polygonSelection(t,new Set(t.faces.keys()))
-    select({...found,basis:new PolygonTransform(mesh,uv,found,texture)})
+    select(found)
   }
   const selection=useMemo(()=>editing&&t&&(!polygon||island)?{...sel,mesh,faces:t.faces}:null,[sel,mesh,t,editing,polygon,island])
   const mate=t?.twin(sel.edge)
   const stitch=()=>{
     const before=uv.array.slice()
     sel.edge.forEach((v,i)=>{for(const id of t.peers(v))uv.setXY(id,before[mate[i]*2],before[mate[i]*2+1])})
-    uv.needsUpdate=true;commit(before);select(empty());notify('Matched both endpoints to the opposite UV edge.')
+    uv.needsUpdate=true
+    record(basis.coordinateCommand(before))
+    select(empty())
+    if(!autoFix||!allowFix)notify('Matched both endpoints to the opposite UV edge.')
   }
   return <>
     <div className="editwork">
       {React.cloneElement(children,{selection,brush,onPick:brush?null:pick,
         onTextureDrag:brush?hit=>brush.begin(hit):canDrag&&drag3D?startDrag:null,
         stopTextureDrag:()=>brush?leaveBrush():setDrag3D(false)})}
-      <Atlas {...{mesh,texture:brush?.visibleTexture||texture,t,uv,sel,select,mode,snap,commit,update,rev,editing,island,record,refresh,brush}}/>
+      <Atlas {...{mesh,texture:brush?.visibleTexture||texture,t,uv,sel,select,mode,snap,update,rev,editing,island,record,refresh,brush}}/>
     </div>
-    <aside className={'inspector'+(editing&&polygon?' polygon-tools':'')}>
-      <div className="section">
+    <aside className={'inspector'+(editing?' uv-tools':'')}>
+      <div className={'section'+(missingBase&&!editing?' missing-base':'')}>
         <h2>{editing?'UV tools':'Texture'}</h2>
         <Dropdown label="Mesh" value={list.indexOf(mesh)} set={i=>{if(leaveBrush())choose(+i)}} values={list.map((m,i)=>[i,m.name])}/>
-        {mats(mesh).length>1&&<Dropdown label="Material" value={mi} set={i=>{if(leaveBrush())setMi(+i)}} values={mats(mesh).map((m,i)=>[i,m.name||'Material '+i])}/>}
-        <Dropdown label="Map" value={slot} set={v=>{if(leaveBrush())setKey(v)}} values={(available.length?available:['map']).map(k=>[k,slots[k]])}/>
+        {mats(mesh).length>1&&<Dropdown label="Material" value={mi} set={i=>{if(leaveBrush()){setMi(+i);setKey(null)}}} values={mats(mesh).map((m,i)=>[i,m.name||'Material '+i])}/>}
+        <Dropdown label="Map" value={slot} set={v=>{if(leaveBrush())setKey(v)}} values={available.map(k=>[k,k==='map'&&missingBase?'Base color (empty)':slots[k]])}/>
+        {missingBase&&<p>{!editing&&slot==='map'?'Add a Base color image below. Other maps stay unchanged.':'No Base color texture on this material.'}</p>}
         {!editing&&slot==='map'&&texture?.image&&<div className="seg">
           <button className={!brush?'active':''} aria-pressed={!brush} onClick={leaveBrush}>Resize</button>
           <button className={brush?'active':''} aria-pressed={!!brush} onClick={beginFeather}>Feather brush</button>
@@ -458,13 +463,12 @@ export function Editor({asset,index,editing,rev,record:commitEdit,notify,update,
           aria-pressed={mode===v} className={mode===v?'active':''} onClick={()=>{if(v!==mode){select(empty());Mode(v)}}}>{v}</button>)}</div>
         {canDrag&&<Switch value={drag3D} set={setDrag3D}>Drag texture in 3D</Switch>}
         <Switch value={snap} set={Snap}>Snap to pixels</Switch>
-        {polygon&&<>
-          <Switch value={autoFix&&allowFix} disabled={!allowFix} set={setAutoFix}>Auto-fix seams</Switch>
-          <p>{allowFix?'Blend small color differences after each polygon edit.':'Choose Base color and its UV set on a map up to 16 megapixels.'}</p>
-        </>}
+        <Switch value={autoFix&&allowFix} disabled={!allowFix} set={setAutoFix}>Auto-fix seams</Switch>
+        <p>{allowFix?'Blend small color differences on '+slots[slot]+' after each UV edit.':
+          'Choose Base color or Emission and its UV set on a map up to 16 megapixels.'}</p>
         <button className="wide" onClick={selectAll}><SelectionAll/>Select all</button>
         {polygon?<p role="status">{sel.polygons?.size?sel.polygons.size+' polygon'+(sel.polygons.size===1?'':'s')+' selected':'Pick a face in 3D or on the atlas.'}<br/>Shift-click to add polygons.</p>:
-          <p>{sel.ids.size?sel.ids.size+' vertices selected':drag3D?'Drag on the model to move its texture. Shift-click adds islands. Esc cancels a drag.':'Drag on the atlas to edit. Shift adds to the selection. Right-drag to pan.'}</p>}
+          <p>{sel.ids.size?sel.ids.size+(sel.ids.size===1?' vertex':' vertices')+' selected':drag3D?'Drag on the model to move its texture. Shift-click adds islands. Esc cancels a drag.':'Drag on the atlas to edit. Shift adds to the selection. Right-drag to pan.'}</p>}
       </div>
       <div className="section">
         <h3>Transform</h3>

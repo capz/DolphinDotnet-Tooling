@@ -40,12 +40,12 @@ function difference(data, a, b) {
   return Math.max(Math.abs(data[a]-data[b]), Math.abs(data[a+1]-data[b+1]), Math.abs(data[a+2]-data[b+2]))
 }
 
-function faceMaterials(mesh, texture, faceCount) {
-  if (!Array.isArray(mesh.material)) return () => mesh.material.map===texture ? mesh.material : null
+function faceMaterials(mesh, texture, faceCount, slot='map') {
+  if (!Array.isArray(mesh.material)) return () => mesh.material[slot]===texture ? mesh.material : null
   const faces = new Array(faceCount)
   for (const {start,count,materialIndex} of mesh.geometry.groups) {
     const mat = mesh.material[materialIndex]
-    if (mat?.map===texture) faces.fill(mat,start/3,(start+count)/3)
+    if (mat?.[slot]===texture) faces.fill(mat,start/3,(start+count)/3)
   }
   return i => faces[i]
 }
@@ -83,14 +83,21 @@ export function correctSeams(source, resized, meshes, texture, cached, boundary)
       if (!(u>=0 && u<=1 && v>=0 && v<=1)) return null
     }
     const graph=cached?.mesh===mesh && cached.uv===uv ? cached.graph : topology(geometry,uv)
-    const material=faceMaterials(mesh,texture,graph.faces.length)
+    const material=faceMaterials(mesh,texture,graph.faces.length,boundary?.slot)
+    const old=boundary?.before||uv
+    const moved=id=>uv.getX(id)!==old.getX(id)||uv.getY(id)!==old.getY(id)
     for (const [a,b] of graph.seams()) {
-      if(boundary&&boundary.polygons.has(a.fi)===boundary.polygons.has(b.fi))continue
+      if(boundary){
+        const {polygons}=boundary
+        if(polygons&&polygons.has(a.fi)===polygons.has(b.fi))continue
+        // A vertex or edge edit may touch many faces. Only the splits with
+        // a moved endpoint can require a new color correction.
+        if(!moved(a.start)&&!moved(a.end)&&!moved(b.start)&&!moved(b.end))continue
+      }
       const mat=material(a.fi)
       if (!mat || mat!==material(b.fi)) continue
       const left=edgeSampler(uv,texture.flipY,a,resized), right=edgeSampler(uv,texture.flipY,b,resized)
       if (!left || !right) continue
-      const old=boundary?.before||uv
       const refLeft=edgeSampler(old,texture.flipY,a,source), refRight=edgeSampler(old,texture.flipY,b,source)
       if (!refLeft || !refRight) continue
       const steps=Math.ceil(Math.max(left.length,right.length))
