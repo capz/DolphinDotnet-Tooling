@@ -70,7 +70,7 @@ export function hitTest(t,uv,x,y,mode,radius){
       const a=f[k],b=f[(k+1)%3]
       const dx=uv.getX(b)-uv.getX(a),dy=uv.getY(b)-uv.getY(a)
       const u=x-uv.getX(a),v=y-uv.getY(a)
-      if(mode==='Island'){
+      if(mode==='Island'||mode==='Polygon'){
         if(dx*v-dy*u>0)pos=true
         if(dx*v-dy*u<0)neg=true
       }else{
@@ -83,6 +83,12 @@ export function hitTest(t,uv,x,y,mode,radius){
       }
     }
     if(mode==='Island'&&pos!==neg)return {ids:t.island(i),edge:[]}
+    if(mode==='Polygon'&&pos!==neg){
+      const [a,b,c]=f
+      const area=(uv.getX(b)-uv.getX(a))*(uv.getY(c)-uv.getY(a))-
+        (uv.getY(b)-uv.getY(a))*(uv.getX(c)-uv.getX(a))
+      if(area)return {ids:new Set(f),edge:[],polygons:new Set([i])}
+    }
   }
   return result||{ids:new Set(),edge:[]}
 }

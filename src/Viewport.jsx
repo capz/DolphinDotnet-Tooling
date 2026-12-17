@@ -78,7 +78,7 @@ function studio(canvas,asset,withAxes=false) {
       highlight=null
     }
     if(!selection?.ids.size)return
-    const {mesh,ids,faces,edge}=selection
+    const {mesh,ids,faces,edge,polygons}=selection
     model.traverseVisible(o=>{
       if(!o.isMesh||o.geometry!==mesh.geometry)return
       const geo=new T.BufferGeometry()
@@ -87,11 +87,11 @@ function studio(canvas,asset,withAxes=false) {
       if(edge.length){
         geo.setIndex(edge)
         highlight=new T.LineSegments(geo,new T.LineBasicMaterial({...opts,depthTest:false}))
-      }else if(ids.size<=8){
+      }else if(!polygons&&ids.size<=8){
         geo.setIndex(Array.from(ids))
         highlight=new T.Points(geo,new T.PointsMaterial({...opts,size:7,sizeAttenuation:false,depthTest:false}))
       }else{
-        geo.setIndex(faces.filter(f=>f.every(id=>ids.has(id))).flat())
+        geo.setIndex(polygons?[...polygons].flatMap(i=>faces[i]):faces.filter(f=>f.every(id=>ids.has(id))).flat())
         highlight=new T.Mesh(geo,new T.MeshBasicMaterial({...opts,opacity:.32,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}))
       }
       highlight.renderOrder=10
@@ -165,7 +165,7 @@ export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,
     viewer.current.cancelDrag()
     if(mapping)setPan(false)
   },[mapping,index])
-  useEffect(()=>{viewer.current.select(index,brush);viewer.current.render()},[index,rev,brush,brush?.original,brush?.shared])
+  useEffect(()=>{viewer.current.select(index,brush);viewer.current.render()},[index,rev,brush,brush?.original,brush?.shared,selection?.mesh.geometry])
   useEffect(()=>{if(brush)viewer.current.render()},[brush,brush?.version])
   useEffect(()=>{viewer.current.mark(selection);viewer.current.render()},[selection,index,rev])
   useEffect(()=>{viewer.current.setWire(wire);viewer.current.render()},[wire])

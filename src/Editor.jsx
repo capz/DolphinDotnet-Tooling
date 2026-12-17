@@ -2,6 +2,8 @@ import React,{useEffect,useLayoutEffect,useRef,useState,useMemo} from 'react'
 import {ArrowsOutCardinal,ArrowsClockwise,FrameCorners,LinkSimple,LinkSimpleBreak,Minus,Plus,SelectionAll,UploadSimple,DownloadSimple,Eye,EyeSlash,MagnifyingGlassPlus} from '@phosphor-icons/react'
 import {attrName,topology,transform,hitTest,padTexture,IslandTransform,rotateByPointer} from './uv'
 import {IslandBox,IslandFields} from './IslandTools'
+import {polygonSelection,PolygonTransform} from './polygon'
+import {canFix,withSeamFix} from './polygonSeams'
 import {correctSeams} from './seams'
 import {AtlasBrush,FeatherTools,FeatherSession} from './FeatherBrush'
 import {surfaceDrag} from './surface'
@@ -50,9 +52,10 @@ function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing
     const x=i=>ox+uv.getX(i)*width,y=i=>oy+(texture?.flipY?1-uv.getY(i):uv.getY(i))*height
     const draw=([a,b,c])=>{ctx.moveTo(x(a),y(a));ctx.lineTo(x(b),y(b));ctx.lineTo(x(c),y(c));ctx.closePath()}
     ctx.beginPath();t.faces.forEach(draw);ctx.lineWidth=.8;ctx.strokeStyle=t.faces.length>5000?'#ffffff66':'#ffffffae';ctx.stroke()
-    if(sel.ids.size){
+    if(sel.ids.size&&(!sel.polygons||island)){
       ctx.beginPath()
-      for(const f of t.faces)if(f.every(i=>sel.ids.has(i)))draw(f)
+      if(sel.polygons)for(const fi of sel.polygons)draw(t.faces[fi])
+      else for(const f of t.faces)if(f.every(i=>sel.ids.has(i)))draw(f)
       ctx.fillStyle='#bc8bff4a';ctx.fill();ctx.strokeStyle='#ccabff';ctx.lineWidth=1.6;ctx.stroke()
       if(sel.edge.length){
         const [a,b]=sel.edge
@@ -87,14 +90,26 @@ function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing
     let found=hitTest(t,uv,...pointer(e),mode,10/width)
     // A hit on an already selected island moves the whole selection. Never
     // mutate a Set owned by the topology when extending the selection.
-    if (island && found.ids.size && [...found.ids].every(id=>sel.ids.has(id))) {
+    if(mode==='Polygon'){
+      const face=found.polygons?.values().next().value
+      if(face===undefined){
+        if(!e.shiftKey)select(empty())
+        return
+      }
+      if(sel.polygons?.has(face))found=sel
+      else{
+        if(e.shiftKey&&sel.polygons)found=polygonSelection(t,new Set([...sel.polygons,face]))
+        found.basis=new PolygonTransform(mesh,uv,found,texture)
+        select(found)
+      }
+    }else if (island && found.ids.size && [...found.ids].every(id=>sel.ids.has(id))) {
       found=sel
     } else {
       if(e.shiftKey)found.ids=new Set([...sel.ids,...found.ids])
       select(found)
     }
     if (!found.ids.size) return
-    drag.current=mode==='Island' ? {...start,kind:'move'} :
+    drag.current=mode==='Island'||mode==='Polygon' ? {...start,kind:'move',island:found.polygons?found.basis:null} :
       {...start,kind:'vertices',ids:found.ids,before:uv.array.slice()}
   }
   function move(e){
@@ -288,7 +303,7 @@ function TextureTools({texture,mat,mesh,asset,slot,record,notify,uv,t}){
 
 const mapsFor=mat=>Object.keys(slots).filter(k=>mat[k]?.image)
 
-export function Editor({asset,index,editing,rev,record,notify,update,drag3D,setDrag3D,brush,setBrush,refreshBrush,leaveBrush,children}){
+export function Editor({asset,index,editing,rev,record:commitEdit,notify,update,drag3D,setDrag3D,brush,setBrush,refreshBrush,leaveBrush,children}){
   const list=asset.variants[index].list
   const [part,setPart]=useState(0),[mi,setMi]=useState(0),[key,setKey]=useState('map'),[channel,Channel]=useState('auto')
   const [mode,Mode]=useState('Island'),[sel,select]=useState(empty),[snap,Snap]=useState(false),[amount,Amount]=useState(1)
@@ -301,17 +316,31 @@ export function Editor({asset,index,editing,rev,record,notify,update,drag3D,setD
   const t=useMemo(()=>uv&&topology(mesh.geometry,uv),[mesh,uv,rev])
   const [,refresh]=React.useReducer(n=>n+1,0)
   const image=texture?.image
-  const canDrag=editing&&mode==='Island'&&!!uv
+  const polygon=mode==='Polygon'
+  const [autoFix,setAutoFix]=useState(false)
+  useEffect(()=>setAutoFix(false),[asset])
+  const allowFix=slot==='map'&&canFix(texture,uv,mesh)
+  function record(command){
+    commitEdit(command.polygon&&autoFix&&allowFix?withSeamFix(command,notify):command)
+  }
+  const canDrag=editing&&(mode==='Island'||polygon)&&!!uv
   const island=useMemo(()=>{
     if(!canDrag||!sel.ids.size)return null
     // A pick may change mesh and start a gesture in the same pointer event.
+    if(polygon){
+      if(!sel.polygons||sel.basis?.mesh!==mesh||sel.basis.uv!==uv)return null
+      return sel.basis
+    }
     if(sel.basis?.uv===uv&&sel.texture===texture)return sel.basis
     return new IslandTransform(uv,sel.ids,image?.width||1024,image?.height||1024,texture?.flipY)
-  },[canDrag,uv,sel,image,texture])
+  },[canDrag,uv,sel,image,texture,mesh,polygon])
   // Undoing a command from a prior selection invalidates this selection's basis.
   useLayoutEffect(()=>{
-    if(island && island.version!==uv.version) select(s=>({...s,basis:null}))
-  },[rev,island,uv])
+    if(!island)return
+    if(polygon&&(island.version!==uv.version||island.texture!==texture)){
+      select(s=>({...s,basis:new PolygonTransform(mesh,uv,s,texture)}))
+    }else if(island.version!==uv.version)select(s=>({...s,basis:null}))
+  },[rev,island,uv,mesh,texture,polygon])
   function choose(i){setPart(i);setMi(0);setKey('map');Channel('auto');select(empty())}
   useEffect(()=>choose(0),[index])
   useLayoutEffect(()=>{
@@ -325,18 +354,24 @@ export function Editor({asset,index,editing,rev,record,notify,update,drag3D,setD
     // Keep the active map and its pixel grid when extending a selection
     // across material groups that share the same mesh and UV buffer.
     if(target===mesh&&island){
-      const hitIds=t.island(hit.faceIndex)
-      if([...hitIds].every(id=>sel.ids.has(id)))return {graph:t,basis:island}
+      const selected=polygon?sel.polygons.has(hit.faceIndex):[...t.island(hit.faceIndex)].every(id=>sel.ids.has(id))
+      if(selected)return {graph:t,basis:island}
     }
     const add=extend&&target===mesh&&!!island
     const keepMap=add||(target===mesh&&materialIndex===mi)
     if(!keepMap){choose(i);setMi(materialIndex)}
-    if(!editing||mode!=='Island')return
+    if(!editing||!(mode==='Island'||polygon))return
     const targetMat=mats(target)[materialIndex]||mats(target)[0]
     const map=keepMap?texture:targetMat[mapsFor(targetMat)[0]||'map']
     const coords=keepMap?uv:target.geometry.attributes[attrName(map?.channel)]
     if(!coords)return
     const graph=keepMap?t:topology(target.geometry,coords)
+    if(polygon){
+      const found=polygonSelection(graph,new Set([...(add?sel.polygons:[]),hit.faceIndex]))
+      const basis=new PolygonTransform(target,coords,found,map)
+      select({...found,basis})
+      return {graph,basis}
+    }
     const hitIds=graph.island(hit.faceIndex)
     const ids=add?new Set([...sel.ids,...hitIds]):hitIds
     const basis=new IslandTransform(coords,ids,map?.image?.width||1024,map?.image?.height||1024,map?.flipY)
@@ -386,7 +421,12 @@ export function Editor({asset,index,editing,rev,record,notify,update,drag3D,setD
     transform(uv,prev,sel.ids,x/(texture?.image?.width||1024),y/(texture?.image?.height||1024),d,s)
     commit(prev)
   }
-  const selection=useMemo(()=>editing&&t?{...sel,mesh,faces:t.faces}:null,[sel,mesh,t,editing])
+  function selectAll(){
+    if(!polygon)return select({ids:new Set(Array.from({length:uv.count},(_,i)=>i)),edge:[]})
+    const found=polygonSelection(t,new Set(t.faces.keys()))
+    select({...found,basis:new PolygonTransform(mesh,uv,found,texture)})
+  }
+  const selection=useMemo(()=>editing&&t&&(!polygon||island)?{...sel,mesh,faces:t.faces}:null,[sel,mesh,t,editing,polygon,island])
   const mate=t?.twin(sel.edge)
   const stitch=()=>{
     const before=uv.array.slice()
@@ -400,7 +440,7 @@ export function Editor({asset,index,editing,rev,record,notify,update,drag3D,setD
         stopTextureDrag:()=>brush?leaveBrush():setDrag3D(false)})}
       <Atlas {...{mesh,texture:brush?.visibleTexture||texture,t,uv,sel,select,mode,snap,commit,update,rev,editing,island,record,refresh,brush}}/>
     </div>
-    <aside className="inspector">
+    <aside className={'inspector'+(editing&&polygon?' polygon-tools':'')}>
       <div className="section">
         <h2>{editing?'UV tools':'Texture'}</h2>
         <Dropdown label="Mesh" value={list.indexOf(mesh)} set={i=>{if(leaveBrush())choose(+i)}} values={list.map((m,i)=>[i,m.name])}/>
@@ -414,17 +454,23 @@ export function Editor({asset,index,editing,rev,record,notify,update,drag3D,setD
       </div>
       {editing?(uv?<><div className="section">
         <h3>Selection</h3>
-        <div className="seg">{['Vertex','Edge','Island'].map(v=><button key={v} className={mode===v?'active':''} onClick={()=>Mode(v)}>{v}</button>)}</div>
+        <div className="seg selection-modes">{['Vertex','Edge','Polygon','Island'].map(v=><button key={v}
+          aria-pressed={mode===v} className={mode===v?'active':''} onClick={()=>{if(v!==mode){select(empty());Mode(v)}}}>{v}</button>)}</div>
         {canDrag&&<Switch value={drag3D} set={setDrag3D}>Drag texture in 3D</Switch>}
         <Switch value={snap} set={Snap}>Snap to pixels</Switch>
-        <button className="wide" onClick={()=>select({ids:new Set(Array.from({length:uv.count},(_,i)=>i)),edge:[]})}><SelectionAll/>Select all</button>
-        <p>{sel.ids.size?sel.ids.size+' vertices selected':drag3D?'Drag on the model to move its texture. Shift-click adds islands. Esc cancels a drag.':'Drag on the atlas to edit. Shift adds to the selection. Right-drag to pan.'}</p>
+        {polygon&&<>
+          <Switch value={autoFix&&allowFix} disabled={!allowFix} set={setAutoFix}>Auto-fix seams</Switch>
+          <p>{allowFix?'Blend small color differences after each polygon edit.':'Choose Base color and its UV set on a map up to 16 megapixels.'}</p>
+        </>}
+        <button className="wide" onClick={selectAll}><SelectionAll/>Select all</button>
+        {polygon?<p role="status">{sel.polygons?.size?sel.polygons.size+' polygon'+(sel.polygons.size===1?'':'s')+' selected':'Pick a face in 3D or on the atlas.'}<br/>Shift-click to add polygons.</p>:
+          <p>{sel.ids.size?sel.ids.size+' vertices selected':drag3D?'Drag on the model to move its texture. Shift-click adds islands. Esc cancels a drag.':'Drag on the atlas to edit. Shift adds to the selection. Right-drag to pan.'}</p>}
       </div>
       <div className="section">
         <h3>Transform</h3>
         <label className="row">Step (px)<input type="number" min="1" value={amount} onChange={e=>Amount(+e.target.value)}/></label>
         <fieldset disabled={!sel.ids.size}><div className="seg">{[['−U',-1,0],['+U',1,0],['−V',0,-1],['+V',0,1]].map(([l,x,y])=><button key={l} onClick={()=>adjust(amount*x,amount*y)}>{l}</button>)}</div>
-        {mode==='Island'?<IslandFields island={island} record={record}/>:<>
+        {canDrag?<IslandFields island={island} record={record}/>:<>
         <div className="seg">{[-90,-5,5,90].map(d=><button key={d} onClick={()=>adjust(0,0,d)}>{d}°</button>)}</div>
         <div className="seg">{[.9,1.1].map(s=><button key={s} onClick={()=>adjust(0,0,0,s)}>Scale {s}×</button>)}</div></>}</fieldset>
         {mode==='Edge'&&<><p>{mate?'Align this edge to its mesh neighbour. Check for texture stretch.':'Select a split edge with one matching neighbour.'}</p><button className="primary" disabled={!mate} onClick={stitch}>Stitch edge</button></>}
