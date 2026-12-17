@@ -71,7 +71,7 @@ function studio(canvas,asset,withAxes=false) {
   ground.position.y=-extent.y/2-.012
   scene.add(ground)
   const overlay=new T.MeshBasicMaterial({wireframe:true,color:0xfff5ec,transparent:true,opacity:.37,depthWrite:false})
-  let model,wire=false,highlight,clearDecoration
+  let model,wire=false,highlight,clearDecoration,drawOverlay
   function select(index,brush,decorate){
     clearDecoration?.()
     highlight?.geometry.dispose()
@@ -129,8 +129,9 @@ function studio(canvas,asset,withAxes=false) {
     if(axes){
       renderer.autoClear=false;axes.render(renderer);renderer.autoClear=true
     }
+    drawOverlay?.()
   }
-  return {renderer,camera,axes,fit,select,render,mark,stage,setWire:v=>wire=v,
+  return {renderer,camera,axes,fit,select,render,mark,stage,setOverlay:fn=>drawOverlay=fn,setWire:v=>wire=v,
     dispose:()=>{clearDecoration?.();axes?.dispose();ground.geometry.dispose();ground.material.dispose();overlay.dispose();env.dispose();renderer.dispose()}}
 }
 
@@ -158,7 +159,7 @@ export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,
     }
     const change=()=>{
       s.render()
-      if(!syncing&&views.linked)views[slot==='a'?'b':'a']?.copy(v)
+      if(!syncing&&views.linked&&(slot==='a'||slot==='b'))views[slot==='a'?'b':'a']?.copy(v)
     }
     const resize=()=>{
       const w=el.clientWidth,h=el.clientHeight

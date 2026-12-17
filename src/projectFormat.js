@@ -3,7 +3,7 @@ import {sizes,priorities} from './packing.js'
 // The manifest describes a sequence of binary blocks. No filenames are
 // resolved against disk. The digest covers the metadata and every block.
 const magic=new TextEncoder().encode('TDPROJ\r\n')
-const version=1,headerSize=48
+const headerSize=48
 export const invalid=message=>{throw Error(message||'This project is damaged or incomplete.')}
 const digest=async data=>new Uint8Array(await crypto.subtle.digest('SHA-256',data))
 
@@ -13,7 +13,7 @@ export function projectWriter(){
     const block=data instanceof Blob?data:new Blob([data])
     return blocks.push(block)-1
   }
-  async function finish(document){
+  async function finish(document,version=1){
     const json=new TextEncoder().encode(JSON.stringify({document,lengths:blocks.map(b=>b.size)}))
     const body=await new Blob([json,...blocks]).arrayBuffer()
     const header=new Uint8Array(headerSize)
@@ -31,7 +31,7 @@ export async function projectReader(file){
   const header=new Uint8Array(await file.slice(0,headerSize).arrayBuffer())
   if(header.length!==headerSize||!magic.every((b,i)=>header[i]===b))invalid('This is not a TexelDolphin project.')
   const view=new DataView(header.buffer)
-  if(view.getUint32(8,true)!==version)invalid('Unsupported project version. Open it in the version that saved it.')
+  if(![1,2].includes(view.getUint32(8,true)))invalid('Unsupported project version. Open it in the version that saved it.')
   const length=view.getUint32(12,true)
   const body=new Uint8Array(await file.slice(headerSize).arrayBuffer())
   if(length>body.length||!(await digest(body)).every((b,i)=>header[16+i]===b))invalid()

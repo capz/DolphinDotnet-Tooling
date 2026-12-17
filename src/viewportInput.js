@@ -1,6 +1,6 @@
 import {Raycaster} from 'three'
 
-// Capture only texture gestures before OrbitControls handles pointerdown.
+// Capture texture and rig gestures before OrbitControls handles pointerdown.
 // All other gestures, including Alt+drag and drags on the background, stay
 // with the existing camera controls.
 export function viewportInput(canvas, view, info) {
@@ -31,6 +31,16 @@ export function viewportInput(canvas, view, info) {
   function down(e) {
     if(drag||!e.isPrimary||e.button!==0)return
     press={id:e.pointerId,x:e.clientX,y:e.clientY}
+    if(view.rigPick&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
+      const gesture=view.rigPick(e)
+      if(gesture){
+        press=null
+        controls.enabled=false
+        canvas.setPointerCapture(e.pointerId)
+        drag={id:e.pointerId,x:e.clientX,y:e.clientY,gesture}
+        return
+      }
+    }
     const {onTextureDrag}=info.current
     if(!onTextureDrag||e.altKey||e.ctrlKey||e.metaKey)return
     if(axis(e)){press=null;return}
@@ -53,7 +63,8 @@ export function viewportInput(canvas, view, info) {
     if(drag.id!==e.pointerId)return
     if(!drag.moved && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<2)return
     drag.moved=true
-    if(info.current.brush||drag.gesture.useHit)drag.gesture.move(caster,hit(e))
+    if(drag.gesture.screen)drag.gesture.move(e)
+    else if(info.current.brush||drag.gesture.useHit)drag.gesture.move(caster,hit(e))
     else drag.gesture.move(ray(e))
   }
   function finish(cancel) {

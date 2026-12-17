@@ -6,11 +6,13 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {zipSync} from 'fflate'
 import {makeDemo} from './demo'
 import {exportBatch} from './exportBatch.js'
+import {applyRig,nameTargets} from './rig.js'
 
 export const slots={map:'Base color',normalMap:'Normal',roughnessMap:'Roughness',metalnessMap:'Metallic',aoMap:'Occlusion',emissiveMap:'Emission',alphaMap:'Alpha'}
 export const bridge=window.chrome?.webview
 const basename=s=>s.split(/[\\/]/).pop()
 export function indexScene(root,name,clips=[],demo=false){
+  nameTargets(root,clips)
   root.updateMatrixWorld(true)
   const meshes=[],levels=new Map(),explicit=new Map(),common=[]
   root.traverse(node=>{
@@ -140,6 +142,7 @@ export async function readAsset(files){
 
 export async function exportGlb(asset,idx=null,game=false,limit=Infinity,approximate=false){
   const scene=scopedScene(asset,idx)
+  const animations=applyRig(scene,asset.clips,asset.rig)
   if(game)scene.traverse(o=>{
     if(!o.isMesh||!o.visible)return
     if(o.geometry.attributes.tangent){
@@ -149,7 +152,7 @@ export async function exportGlb(asset,idx=null,game=false,limit=Infinity,approxi
     }
     if(o.geometry.attributes.position.count>65535)throw Error(o.name+' exceeds 65,535 vertices. Split this primitive first.')
   })
-  const result=await new GLTFExporter().parseAsync(scene,{binary:true,trs:true,animations:asset.clips,onlyVisible:true,maxTextureSize:limit})
+  const result=await new GLTFExporter().parseAsync(scene,{binary:true,trs:true,animations,onlyVisible:true,maxTextureSize:limit})
   return new Uint8Array(result)
 }
 export function saveBlob(bytes,name){

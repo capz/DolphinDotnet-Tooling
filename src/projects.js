@@ -2,6 +2,7 @@ import * as T from 'three'
 import {demoAsset,readAsset,mats,slots} from './assets.js'
 import {appliedOptimization,destination,optimizerSession,remember} from './atlasBaker.js'
 import {copyCorners} from './polygon.js'
+import {validateRig} from './rig.js'
 import {invalid,projectReader,projectWriter,restoreRegions,storeRegions} from './projectFormat.js'
 
 const uvNames=g=>Object.keys(g.attributes).filter(k=>/^uv\d*$/.test(k))
@@ -10,8 +11,8 @@ const png=canvas=>new Promise((resolve,reject)=>canvas.toBlob(
   blob=>blob?resolve(blob):reject(Error('Could not encode an edited texture.')),'image/png'))
 
 // Imported files retain all of their rigging, animations, FBX material groups
-// and vertex attributes. The editor only changes UVs, duplicates corners and
-// replaces textures with canvases. Save those changes over the imported scene.
+// and vertex attributes. Save UVs, split corners and texture replacements
+// over the imported scene. Bone adjustments are stored separately.
 async function snapshot(writer,asset){
   const textures=new Map(),images=[],meshes=[]
   for(const mesh of asset.meshes){
@@ -52,7 +53,11 @@ export async function saveProject(asset,draft,workspace){
   const inputs=current.inputs?.map(file=>({name:file.name,type:file.type,data:writer.add(file)}))
   if(!inputs&&!current.demo)invalid('The input model is unavailable.')
   const pending=draft?storeRegions(writer,draft.session,draft.config,draft.view):null
-  return writer.finish({inputs:inputs||[],demo:current.demo,stages,pending,workspace})
+  const rig=asset.rig?.length?validateRig(asset,asset.rig):undefined
+  // Keep legacy projects readable. Older editors must reject a rig project
+  // rather than silently dropping corrections when saving it again.
+  const playback=workspace.tab===4?asset.playback:undefined
+  return writer.finish({inputs:inputs||[],demo:current.demo,stages,pending,workspace,rig,playback},rig||workspace.tab===4?2:1)
 }
 
 // Recover duplicated corners from the original triangle order. No position,
@@ -147,7 +152,18 @@ export async function openProject(file){
     remember(asset,session,session.config,session.view,stage.edited)
   }
   const {tab,index,left}=workspace
-  if(![0,1,3].includes(tab)||![index,left].every(i=>Number.isInteger(i)&&i>=0&&i<asset.variants.length))invalid()
+  if(![0,1,3,4].includes(tab)||![index,left].every(i=>Number.isInteger(i)&&i>=0&&i<asset.variants.length))invalid()
+  asset.rig=validateRig(asset,reader.document.rig)
+  const playback=reader.document.playback
+  if(playback){
+    const {clip,time,speed,bone,shown,loop,local,pivot,rotate}=playback
+    if(!Number.isInteger(clip)||clip< -1||clip>=asset.clips.length||
+      !Number.isFinite(time)||time<0||time>(asset.clips[clip]?.duration||0)||
+      ![.25,.5,1,1.5,2].includes(speed)||typeof bone!=='string'||
+      ![shown,loop,local,pivot,rotate].every(v=>typeof v==='boolean')||
+      (pivot&&(clip!==-1||rotate))||(local&&clip===-1))invalid('Invalid animation controls.')
+    asset.playback=playback
+  }
   const session=pending?optimizerSession(asset):null
   if(session)restoreRegions(reader,session,pending)
   return {asset,workspace,session}
