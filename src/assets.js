@@ -53,8 +53,11 @@ export function indexScene(root,name,clips=[],demo=false){
   })
   const bounds=new T.Box3()
   for(const m of meshes){
-    m.geometry.computeBoundingBox()
-    bounds.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld))
+    // Skinning may cancel an armature's scale. Frame the displayed pose
+    // rather than applying the armature scale to the raw bind vertices twice.
+    const shape=m.isSkinnedMesh?m:m.geometry
+    shape.computeBoundingBox()
+    bounds.union(shape.boundingBox.clone().applyMatrix4(m.matrixWorld))
   }
   if(!Number.isFinite(bounds.max.x)||bounds.isEmpty())throw Error('The model has invalid bounds.')
   return {root,meshes,variants,clips,name,demo,bounds,stem:demo?'Radio':name.replace(/\.[^.]+$/,'').replace(/[^a-zA-Z0-9_-]+/g,'_')||'Model'}

@@ -92,3 +92,26 @@ def painted_panel(levels=1):
             if x==191:pixels[u+1,y]=pixels[u+2,y]=color
             if x==192:pixels[u-1,y]=pixels[u-2,y]=color
     return encode_panel(image,levels)
+
+
+def read_glb(data):
+    end=20+struct.unpack_from('<I',data,12)[0]
+    doc=json.loads(data[20:end])
+    def view(index):
+        v=doc['bufferViews'][index]
+        start=end+8+v.get('byteOffset',0)
+        return data[start:start+v['byteLength']]
+    def image(ref):
+        tex=doc['textures'][ref['index']]
+        return Image.open(BytesIO(view(doc['images'][tex['source']]['bufferView']))).convert('RGBA')
+    result=[]
+    for mesh in doc['meshes']:
+        p=mesh['primitives'][0]
+        m=doc['materials'][p['material']]
+        maps={}
+        diffuse=m['pbrMetallicRoughness'].get('baseColorTexture')
+        if diffuse:maps['map']=image(diffuse)
+        if 'emissiveTexture' in m:maps['emissiveMap']=image(m['emissiveTexture'])
+        uv=view(doc['accessors'][p['attributes']['TEXCOORD_0']]['bufferView'])
+        result.append((maps,uv))
+    return result

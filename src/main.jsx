@@ -6,8 +6,9 @@ import './style.css'
 import {demoAsset,readAsset,exportFiles,outputNames,exportGlb,saveBlob,bridge} from './assets'
 import {Viewport,Filmstrip} from './Viewport'
 import {Editor,Dropdown,Switch} from './Editor'
+import {Optimizer,newDraft} from './Optimizer'
 
-const tabs=['Texture','UV Editor','LOD Compare']
+const tabs=['Texture','UV Editor','Optimize','LOD Compare']
 const options=values=>values.map(v=>[v,v])
 function ExportPanel({asset,index,notify,busy,setBusy}){
   const [format,Format]=useState(window.texelDolphinPreview?'glb':'dndmodel'),[limit,Limit]=useState(window.texelDolphinPreview?0:256),[mips,Mips]=useState(2),[all,All]=useState(true),[approximate,Approximate]=useState(false)
@@ -55,15 +56,20 @@ function ExportPanel({asset,index,notify,busy,setBusy}){
 }
 
 function App(){
-  const [asset,setAsset]=useState(),[tab,setTab]=useState(2),[menu,Menu]=useState(''),[msg,Msg]=useState(''),[busy,Busy]=useState('Opening sample…')
+  const [asset,setAsset]=useState(),[tab,setTab]=useState(3),[menu,Menu]=useState(''),[msg,Msg]=useState(''),[busy,Busy]=useState('Opening sample…')
   const [index,Index]=useState(2),[left,Left]=useState(0),[link,Link]=useState(true),[wa,Wa]=useState(false),[wb,Wb]=useState(true),[we,We]=useState(false)
   const [rev,Rev]=useState(0),[distance,Distance]=useState(2),[dialog,Dialog]=useState(''),[drag,Drag]=useState(false)
   const [drag3D,setDrag3D]=useState(false)
   const views=useRef({linked:true}).current,file=useRef(),timer=useRef(),history=useRef({past:[],future:[]}).current
+  const [draft,setDraft]=useState(null)
   const [brush,setBrush]=useState(null)
   const [,refreshBrush]=React.useReducer(n=>n+1,0)
   useEffect(()=>()=>brush?.dispose(),[brush])
   function leaveBrush(){
+    if(draft?.past.length){
+      notify('Apply the optimization or cancel the preview first.')
+      return false
+    }
     if(brush?.dirty){
       notify('Apply the blend or cancel the preview first.')
       return false
@@ -71,9 +77,24 @@ function App(){
     if(brush)setBrush(null)
     return true
   }
-  const Tab=i=>{if(i!==tab&&leaveBrush())setTab(i)}
+  function Tab(i){
+    if(i===tab||!leaveBrush())return
+    if(i===2&&!asset)return
+    try{setDraft(i===2?{...newDraft(asset),previousTab:tab}:null)}
+    catch(e){notify(e.message);return}
+    setTab(i)
+  }
+  function finishOptimization(result,level){
+    setDraft(null)
+    if(!result){setTab(draft.previousTab);return}
+    const show=(a,i)=>{setAsset(a);Index(i);Left(0)}
+    record({undo:()=>show(asset,index),redo:()=>show(result,level)})
+    setTab(3)
+    Wb(false)
+    notify('Optimization applied to '+result.variants.length+' levels. Ctrl+Z restores the original.')
+  }
   const picker=()=>{if(leaveBrush())file.current.click()}
-  views.linked=link
+  views.linked=draft?true:link
   const update=()=>Rev(v=>v+1)
   function notify(s){clearTimeout(timer.current);Msg(s);timer.current=setTimeout(()=>Msg(''),7000)}
   function reset(){
@@ -87,11 +108,13 @@ function App(){
     Distance(value)
   }
   function undo(){
+    if(draft)return draft.step(false)
     if(brush)return brush.step(false)
     const command=history.past.pop()
     if(command){command.undo();history.future.push(command);update()}
   }
   function redo(){
+    if(draft)return draft.step(true)
     if(brush)return brush.step(true)
     const command=history.future.pop()
     if(command){command.redo();history.past.push(command);update()}
@@ -109,7 +132,7 @@ function App(){
       const data=await (files?readAsset(files):demoAsset())
       history.past.length=history.future.length=0
       Left(0);Index(data.variants.length-1);setAsset(data);setDrag3D(false);Distance(2)
-      Tab(data.variants.length>1?2:0);update()
+      Tab(data.variants.length>1?3:0);update()
       if(files)notify(data.variants.length+' detail level'+(data.variants.length>1?'s':'')+' loaded')
     }catch(e){notify('Could not open model. '+e.message)}finally{Busy('')}
   }
@@ -118,21 +141,22 @@ function App(){
     const key=e=>{
       if(e.key==='Escape'){Menu('');Dialog('');Msg('')}
       if(e.defaultPrevented||!(e.ctrlKey||e.metaKey)||e.target.matches('input[type=number],input[type=text]')||busy)return
-      const k=e.key.toLowerCase(),fn={o:picker,z:e.shiftKey?redo:undo,y:redo,s:save,e:()=>Tab(2)}[k]
+      const k=e.key.toLowerCase(),fn={o:picker,z:e.shiftKey?redo:undo,y:redo,s:save,e:()=>Tab(3)}[k]
       if(fn){e.preventDefault();fn()}
     }
-    const before=e=>{if(brush?.dirty||history.past.length){e.preventDefault();e.returnValue=true}}
+    const before=e=>{if(draft?.past.length||brush?.dirty||history.past.length){e.preventDefault();e.returnValue=true}}
     window.addEventListener('keydown',key);window.addEventListener('beforeunload',before)
     return ()=>{window.removeEventListener('keydown',key);window.removeEventListener('beforeunload',before)}
   })
   async function save(){
+    if(draft)return notify('Apply the optimization or cancel the preview before saving.')
     if(!asset||!leaveBrush())return
     Busy('Embedding textures…')
     try{saveBlob(await exportGlb(asset),asset.stem+'_edited.glb');notify('All detail levels saved in one GLB.')}
     catch(e){notify(e.message)}finally{Busy('')}
   }
   const menus={
-    File:[['Open model…',picker,'Ctrl O'],['Save GLB copy',save,'Ctrl S'],['Export models',()=>Tab(2),'Ctrl E'],['Open sample',()=>load()]],
+    File:[['Open model…',picker,'Ctrl O'],['Save GLB copy',save,'Ctrl S'],['Export models',()=>Tab(3),'Ctrl E'],['Open sample',()=>load()]],
     Edit:[['Undo',undo,'Ctrl Z'],['Redo',redo,'Ctrl Y']],
     View:[...tabs.map((t,i)=>[t,()=>Tab(i)]),['Frame model',reset],['Controls & formats',()=>Dialog('help')]]
   }
@@ -150,14 +174,14 @@ function App(){
       <button className="filename" title="Open a GLB or FBX file (Ctrl+O)" onClick={picker}><File/><span>{asset?.name||'Open model…'}{history.past.length?' *':''}</span></button>
       <div className="tools">
         <button onClick={picker} title="Open model"><FolderOpen/></button>
-        <button onClick={undo} title="Undo" disabled={!(brush?.paint??history).past.length}><ArrowArcLeft/></button>
-        <button onClick={redo} title="Redo" disabled={!(brush?.paint??history).future.length}><ArrowArcRight/></button>
-        {tab!==2&&<button className="export-shortcut" onClick={()=>Tab(2)}><DownloadSimple/>Export</button>}
+        <button onClick={undo} title="Undo" disabled={!(draft??brush?.paint??history).past.length}><ArrowArcLeft/></button>
+        <button onClick={redo} title="Redo" disabled={!(draft??brush?.paint??history).future.length}><ArrowArcRight/></button>
+        {tab!==3&&<button className="export-shortcut" onClick={()=>Tab(3)}><DownloadSimple/>Export</button>}
       </div>
     </header>
     <div className="tabs">{tabs.map((t,i)=><button key={i} className={tab===i?'current':''} onClick={()=>{Tab(i);Distance(2)}}>{t}</button>)}</div>
     {asset?<div className="workspace">
-      {tab===2?<><div className="compare">
+      {tab===3?<><div className="compare">
         <div className="bar">
           <Switch value={link} set={v=>{if(v)views.b?.copy(views.a);Link(v)}}>{link?<LinkSimple/>:<LinkSimpleBreak/>}Link cameras</Switch>
         </div>
@@ -173,12 +197,12 @@ function App(){
         </div>
       </div>
       <ExportPanel {...{asset,index,notify,busy}} setBusy={Busy}/>
-      </>:<Editor {...{asset,index,rev,record,notify,update:()=>views.edit?.render(),drag3D,setDrag3D,brush,setBrush,refreshBrush,leaveBrush}} editing={tab===1}>
+      </>:draft?<Optimizer {...{draft,notify,update,rev,views}} finish={finishOptimization}/>:<Editor {...{asset,index,rev,record,notify,update:()=>views.edit?.render(),drag3D,setDrag3D,brush,setBrush,refreshBrush,leaveBrush}} editing={tab===1}>
         <Viewport {...state} slot="edit" index={index} choose={i=>{if(leaveBrush())Index(i)}} wire={we} setWire={We}/>
       </Editor>}
     </div>:<div className="empty"><button className="primary" onClick={picker}>Open GLB or FBX</button></div>}
     <footer><span><Circle weight="fill"/>Live preview</span>
-      {(brush||tab===1&&drag3D)?<><span><MouseSimple/>{brush?brush.label:'Drag texture'} (LMB)</span><span><MouseSimple/>Orbit (Alt + LMB)</span></>:<span><MouseSimple/>Orbit (LMB)</span>}
+      {(draft||brush||tab===1&&drag3D)?<><span><MouseSimple/>{draft?'Assign priority':brush?brush.label:'Drag texture'} (LMB)</span><span><MouseSimple/>Orbit (Alt + LMB)</span></>:<span><MouseSimple/>Orbit (LMB)</span>}
       <span><MouseSimple/>Zoom (Wheel)</span><span><MouseSimple/>Pan (RMB)</span>
       <button onClick={()=>Dialog('help')}>Controls &amp; formats</button>
     </footer>
@@ -187,6 +211,7 @@ function App(){
       <h2>Working in TexelDolphin<button onClick={()=>Dialog('')}><X/></button></h2>
       <p>Drop a GLB with embedded images or an FBX with its texture files. The loader groups authored LODs and names such as Body_LOD0. Unnumbered parts stay visible at every level.</p>
       <p>Select the right-hand model to edit it in Texture or UV Editor. Click a mesh to target it. Drag on the atlas to change UVs, then check the seam in 3D. A resize keeps UV coordinates fixed. Padding extends island colors into empty texels.</p>
+      <p>In Optimize, choose a priority and click or brush textured faces on the source. Alt + drag orbits. Set each atlas size below the model. Apply commits all levels together. Ctrl+Z restores them.</p>
       <p>Ctrl+S downloads an embedded GLB copy with all levels. LOD Compare exports separate files. The Windows edition uses DolphinDotNet’s asset compiler. Verify memory use and materials in your game.</p>
       <p>FBX is an import format. Save the original for constraints, animation curves and other authoring features that GLB may omit.</p>
     </section></div>}

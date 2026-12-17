@@ -59,7 +59,16 @@ export function topology(geo,uv){
              {fi:right.fi,start:right.b,end:right.a,inside:third(right)}]
     }
   }
-  return {faces,groups,seams,peers:i=>peers.get(keys[i]),island:i=>groups.get(root(i)),twin}
+  function* neighbors(){
+    for(const pair of edges.values()){
+      if(pair.length!==2)continue
+      const [a,b]=pair
+      const joined=(keys[a.a]===keys[b.b]&&keys[a.b]===keys[b.a])||
+        (keys[a.a]===keys[b.a]&&keys[a.b]===keys[b.b])
+      yield [a.fi,b.fi,joined]
+    }
+  }
+  return {faces,groups,seams,neighbors,peers:i=>peers.get(keys[i]),island:i=>groups.get(root(i)),twin}
 }
 export function hitTest(t,uv,x,y,mode,radius){
   let nearest=radius*radius,result

@@ -37,7 +37,7 @@ export function viewportInput(canvas, view, info) {
     const picked=hit(e)
     if(!picked)return
     if(document.activeElement?.matches('.transform-value input'))document.activeElement.blur()
-    const gesture=onTextureDrag(picked,e.shiftKey)
+    const gesture=onTextureDrag(picked,e.shiftKey,view)
     press=null
     if(!gesture){if(info.current.brush)e.stopImmediatePropagation();return}
     // Let the canvas take focus away from inputs so Ctrl+Z goes to history.
@@ -53,7 +53,7 @@ export function viewportInput(canvas, view, info) {
     if(drag.id!==e.pointerId)return
     if(!drag.moved && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<2)return
     drag.moved=true
-    if(info.current.brush)drag.gesture.move(caster,hit(e))
+    if(info.current.brush||drag.gesture.useHit)drag.gesture.move(caster,hit(e))
     else drag.gesture.move(ray(e))
   }
   function finish(cancel) {

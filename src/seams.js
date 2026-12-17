@@ -52,7 +52,7 @@ function faceMaterials(mesh, texture, faceCount, slot='map') {
 
 // Read every linked mesh against the same snapshot. Accumulate all suggestions
 // before writing, so shared texels are not blended repeatedly by successive LODs.
-export function correctSeams(source, resized, meshes, texture, cached, boundary) {
+export function correctSeams(source, resized, meshes, texture, cached, boundary, bake) {
   if (texture.matrixAutoUpdate) texture.updateMatrix()
   if (!texture.matrix.equals(new texture.matrix.constructor())) return null
   const pixels=resized.data, pending=new Map()
@@ -83,8 +83,8 @@ export function correctSeams(source, resized, meshes, texture, cached, boundary)
       if (!(u>=0 && u<=1 && v>=0 && v<=1)) return null
     }
     const graph=cached?.mesh===mesh && cached.uv===uv ? cached.graph : topology(geometry,uv)
-    const material=faceMaterials(mesh,texture,graph.faces.length,boundary?.slot)
-    const old=boundary?.before||uv
+    const material=faceMaterials(mesh,texture,graph.faces.length,boundary?.slot??bake?.slot)
+    const old=boundary?.before||bake?.original.get(mesh)||uv
     const moved=id=>uv.getX(id)!==old.getX(id)||uv.getY(id)!==old.getY(id)
     for (const [a,b] of graph.seams()) {
       if(boundary){
