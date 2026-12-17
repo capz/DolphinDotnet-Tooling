@@ -36,8 +36,14 @@ export function separateCorners(geometry,polygons,ids) {
     }else indices[i]=id
   }
   if(!copies.size)return geometry
+  return copyCorners(geometry,[...copies.keys()],indices)
+}
+
+// Each extra corner receives an exact copy of the source vertex, even for
+// interleaved skinning attributes and morph targets.
+export function copyCorners(geometry,extra,indices){
+  const {attributes}=geometry
   const split=new BufferGeometry()
-  const extra=[...copies.keys()]
   split.setIndex(indices)
   for(const [name,a] of Object.entries(attributes))split.setAttribute(name,extend(a,extra))
   for(const [name,targets] of Object.entries(geometry.morphAttributes)){

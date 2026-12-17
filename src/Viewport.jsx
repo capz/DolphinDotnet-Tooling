@@ -8,6 +8,18 @@ import {scopedScene} from './assets'
 import {ModelBrush} from './FeatherBrush'
 import {viewportInput} from './viewportInput'
 
+export function displayPositions(mesh){
+  const {position}=mesh.geometry.attributes
+  if(!mesh.isSkinnedMesh&&!mesh.morphTargetInfluences)return position
+  const attr=new T.Float32BufferAttribute(new Float32Array(position.count*3),3)
+  const point=new T.Vector3()
+  for(let i=0;i<position.count;i++){
+    mesh.getVertexPosition(i,point)
+    attr.setXYZ(i,point.x,point.y,point.z)
+  }
+  return attr
+}
+
 function studio(canvas,asset,withAxes=false) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,preserveDrawingBuffer:true})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
@@ -59,8 +71,9 @@ function studio(canvas,asset,withAxes=false) {
   ground.position.y=-extent.y/2-.012
   scene.add(ground)
   const overlay=new T.MeshBasicMaterial({wireframe:true,color:0xfff5ec,transparent:true,opacity:.37,depthWrite:false})
-  let model,wire=false,highlight
-  function select(index,brush){
+  let model,wire=false,highlight,clearDecoration
+  function select(index,brush,decorate){
+    clearDecoration?.()
     highlight?.geometry.dispose()
     highlight?.material.dispose()
     highlight=null
@@ -68,6 +81,7 @@ function studio(canvas,asset,withAxes=false) {
     model=scopedScene(asset,index)
     model.traverse(o=>{if(o.isLight||o.isCamera)o.visible=false})
     brush?.display(model)
+    clearDecoration=decorate?.(model)
     stage.add(model)
   }
   function mark(selection){
@@ -82,7 +96,7 @@ function studio(canvas,asset,withAxes=false) {
     model.traverseVisible(o=>{
       if(!o.isMesh||o.geometry!==mesh.geometry)return
       const geo=new T.BufferGeometry()
-      geo.setAttribute('position',mesh.geometry.attributes.position)
+      geo.setAttribute('position',displayPositions(mesh))
       const opts={color:0xbe8aff,depthWrite:false,transparent:true}
       if(edge.length){
         geo.setIndex(edge)
@@ -117,11 +131,12 @@ function studio(canvas,asset,withAxes=false) {
     }
   }
   return {renderer,camera,axes,fit,select,render,mark,stage,setWire:v=>wire=v,
-    dispose:()=>{axes?.dispose();ground.geometry.dispose();ground.material.dispose();overlay.dispose();env.dispose();renderer.dispose()}}
+    dispose:()=>{clearDecoration?.();axes?.dispose();ground.geometry.dispose();ground.material.dispose();overlay.dispose();env.dispose();renderer.dispose()}}
 }
 
-export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,selection,onTextureDrag,stopTextureDrag,brush}){
+export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,selection,onTextureDrag,stopTextureDrag,brush,decorate,brushRadius}){
   const canvas=useRef(),viewer=useRef(),[pan,setPan]=useState(false)
+  const ring=useRef()
   const info=useRef()
   info.current={index,wire,onPick,onTextureDrag,brush}
   const mapping=!!onTextureDrag
@@ -165,18 +180,23 @@ export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,
     viewer.current.cancelDrag()
     if(mapping)setPan(false)
   },[mapping,index])
-  useEffect(()=>{viewer.current.select(index,brush);viewer.current.render()},[index,rev,brush,brush?.original,brush?.shared,selection?.mesh.geometry])
+  useEffect(()=>{viewer.current.select(index,brush,decorate);viewer.current.render()},[index,rev,brush,brush?.original,brush?.shared,selection?.mesh.geometry,decorate])
   useEffect(()=>{if(brush)viewer.current.render()},[brush,brush?.version])
   useEffect(()=>{viewer.current.mark(selection);viewer.current.render()},[selection,index,rev])
   useEffect(()=>{viewer.current.setWire(wire);viewer.current.render()},[wire])
   useEffect(()=>{viewer.current.controls.mouseButtons.LEFT=pan?T.MOUSE.PAN:T.MOUSE.ROTATE},[pan])
   return <section className="viewport">
-    <canvas ref={canvas} aria-label={'3D view '+slot} style={{cursor:brush?'crosshair':mapping||pan?'move':'grab'}}/>
+    <canvas ref={canvas} aria-label={'3D view '+slot} style={{cursor:brush||brushRadius?'crosshair':mapping||pan?'move':'grab'}}
+      onPointerMove={e=>{if(ring.current){
+        const r=e.currentTarget.getBoundingClientRect()
+        Object.assign(ring.current.style,{left:e.clientX-r.left+'px',top:e.clientY-r.top+'px',display:e.altKey?'none':'block'})
+      }}} onPointerLeave={()=>{if(ring.current)ring.current.style.display='none'}}/>
+    {!!brushRadius&&<i className="paint-ring" ref={ring} style={{width:2*brushRadius,height:2*brushRadius}}/>}
     {brush&&viewer.current&&<ModelBrush brush={brush} view={viewer.current}/>}
     <div className="overlay">
-    <select aria-label={'Level of detail '+slot} value={index} onChange={e=>choose(+e.target.value)}>
+    {choose&&<select aria-label={'Level of detail '+slot} value={index} onChange={e=>choose(+e.target.value)}>
       {asset.variants.map((l,i)=><option key={i} value={i}>{l.label}</option>)}
-    </select>
+    </select>}
     <div className="tools">
       <button title="Pan with left mouse" className={pan?'on':''} onClick={()=>{if(stopTextureDrag?.()!==false)setPan(true)}}><ArrowsOutCardinal/></button>
       <button title="Orbit with left mouse" onClick={()=>{stopTextureDrag?.();setPan(false)}}><ArrowsClockwise/></button>
@@ -186,12 +206,12 @@ export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,
   </section>
 }
 
-export function Filmstrip({asset,index,choose,rev}){
+export function useThumbnails(asset,rev,scale=1){
   const [images,setImages]=useState([])
   useEffect(()=>{
     const run=setTimeout(()=>{
       const canvas=document.createElement('canvas'),s=studio(canvas,asset)
-      s.renderer.setPixelRatio(1);s.renderer.setSize(230,194,false);s.camera.aspect=230/194
+      s.renderer.setPixelRatio(1);s.renderer.setSize(230*scale,194*scale,false);s.camera.aspect=230/194
       s.fit(1.1)
       setImages(asset.variants.map((v,i)=>{
         s.select(i);s.render();return canvas.toDataURL('image/jpeg',.92)
@@ -199,7 +219,12 @@ export function Filmstrip({asset,index,choose,rev}){
       s.dispose();s.renderer.forceContextLoss()
     },180)
     return ()=>clearTimeout(run)
-  },[asset,rev])
+  },[asset,rev,scale])
+  return images
+}
+
+export function Filmstrip({asset,index,choose,rev}){
+  const images=useThumbnails(asset,rev)
   return <div className="filmstrip">
     {asset.variants.map((v,i)=><button key={i} className={index===i?'current':''} aria-pressed={index===i} onClick={()=>choose(i)}>
       {images[i]&&<img src={images[i]} alt=""/>}<span>{v.label}<small>{Math.round(v.tris).toLocaleString('en-US')} tris</small></span>

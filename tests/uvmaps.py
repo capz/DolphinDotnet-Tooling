@@ -1,37 +1,15 @@
 """Drive the packaged UV Editor on color and emission maps and inspect saved GLBs."""
 from pathlib import Path
 from io import BytesIO
-import json,struct,sys
+import sys
 from PIL import Image
 from playwright.sync_api import sync_playwright,expect
-from panel import seam_panel
+from panel import seam_panel,read_glb
 
 web=Path(__file__).resolve().parents[1]/'release/TexelDolphin/web'
 shots=Path(sys.argv[1]) if len(sys.argv)>1 else None
 if len(sys.argv)>2:web=Path(sys.argv[2]).resolve()
 if shots:shots.mkdir(parents=True,exist_ok=True)
-
-def read_glb(data):
-    end=20+struct.unpack_from('<I',data,12)[0]
-    doc=json.loads(data[20:end])
-    def view(index):
-        v=doc['bufferViews'][index]
-        start=end+8+v.get('byteOffset',0)
-        return data[start:start+v['byteLength']]
-    def image(ref):
-        tex=doc['textures'][ref['index']]
-        return Image.open(BytesIO(view(doc['images'][tex['source']]['bufferView']))).convert('RGBA')
-    result=[]
-    for mesh in doc['meshes']:
-        p=mesh['primitives'][0]
-        m=doc['materials'][p['material']]
-        maps={}
-        diffuse=m['pbrMetallicRoughness'].get('baseColorTexture')
-        if diffuse:maps['map']=image(diffuse)
-        if 'emissiveTexture' in m:maps['emissiveMap']=image(m['emissiveTexture'])
-        uv=view(doc['accessors'][p['attributes']['TEXCOORD_0']]['bufferView'])
-        result.append((maps,uv))
-    return result
 
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path='/usr/bin/chromium',
