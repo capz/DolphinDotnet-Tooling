@@ -93,10 +93,15 @@ test('One input makes independent texture levels, preserves the source and reuse
     assert.equal(m.name.match(/lod(\d+)/i)[1],String(i))
     m.geometry=m.geometry.clone()
   })
+  session.levels[1][0].weights.set([1,4])
   remember(out,session,session.config)
   assert.equal(optimizerSession(out).source,asset)
   out.meshes[0].geometry.attributes.uv.needsUpdate=true
-  assert.equal(optimizerSession(out).source,out)
+  const edited=optimizerSession(out)
+  assert.equal(edited.source,out)
+  assert.deepEqual([...edited.levels[1][0].weights],[1,4])
+  edited.levels[1][0].weights.fill(3)
+  assert.deepEqual([...optimizerSession(out).levels[1][0].weights],[1,4])
 })
 
 test('World-space transfer covers a finer LOD but rejects reversed or distant surfaces',()=>{

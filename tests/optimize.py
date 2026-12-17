@@ -71,6 +71,14 @@ with sync_playwright() as pw:
     def widths(uv):
         u=struct.unpack('<'+str(len(uv)//4)+'f',uv)[::2]
         return max(u[:4])-min(u[:4]),max(u[4:8])-min(u[4:8])
+    def reopen_project():
+        with page.expect_download() as save:page.keyboard.press('Control+Shift+s')
+        project=save.value
+        assert project.suggested_filename.endswith('.tdproj')
+        page.locator('main > input[type=file]').set_input_files({
+            'name':project.suggested_filename,'mimeType':'application/octet-stream','buffer':project.path().read_bytes()})
+        expect(page.locator('.toast')).to_contain_text('Project opened',timeout=20000)
+        page.keyboard.press('Escape')
     def export_job(name,count):
         page.evaluate("window.exportJob=null")
         if page.locator('.export-action button').is_disabled():switch('Approximate PBR').check()
@@ -176,6 +184,7 @@ with sync_playwright() as pw:
     page.keyboard.press('Control+y')
     again=read_glb(saved())
     assert [item[1] for item in again]==[item[1] for item in result]
+    reopen_project()
     export_job('emission',4)
     print('Four Emission atlases, independent priority override, pixels, budget, overflow, undo and redo passed',flush=True)
     btn('Optimize').click()
@@ -207,6 +216,7 @@ with sync_playwright() as pw:
     page.mouse.click(400,487)
     ready()
     btn('Apply optimization').click()
+    reopen_project()
     layered=saved()
     for maps,uv in read_glb(layered):
         assert maps['map'].tobytes()==maps['emissiveMap'].tobytes()
@@ -227,6 +237,7 @@ with sync_playwright() as pw:
         btn('LOD 1').click()
         capture('fbx')
         btn('Apply optimization').click()
+        reopen_project()
         fbx=read_glb(saved())
         assert sorted(m['emissiveMap'].width for m,_ in fbx)==[64,128,256]
         export_job('fbx',3)
@@ -241,6 +252,7 @@ with sync_playwright() as pw:
         expect(page.locator('header [title="Undo"]')).to_be_enabled()
         capture('rig')
         btn('Apply optimization').click()
+        reopen_project()
         rig=saved()
         doc=document(rig)
         assert len(doc['animations'])==len(document(Path(sys.argv[4]).read_bytes())['animations'])

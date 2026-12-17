@@ -8,7 +8,21 @@ It supports adaptive texture resolution using the Texture optimizer, blends othe
 1. Download the `TexelDolphin-0.x.y-win-x64.exe` asset from [GitHub Releases](https://github.com/capz/TexelDolphin/releases/latest) and run it on Windows 10 or 11 x64. The unsigned executable extracts its bundled files on first launch. If using the development ZIP instead, extract the whole folder and launch `TexelDolphin.exe` inside it.
 2. The package includes .NET 8. It needs a working WebGL 2 driver and the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normally present on current Windows. Use a display of at least 960 × 660 logical pixels.
 3. Try the radio, then press Ctrl+O or drop your own GLB or FBX. Include referenced PNG or JPEG files in the same selection for an FBX with external textures. Use unique filenames.
-4. Save an editable copy with Ctrl+S. Use Ctrl+E to export one file per level. Keep the original file. The editor reconstructs a new scene and does not preserve every authoring feature.
+4. Press **Ctrl+Shift+S** to save an editable project, **Ctrl+S** to save a GLB copy or **Ctrl+E** to export one file per level. Keep your original model for authoring features that GLB may omit.
+
+## Save and resume a project
+
+[![Save project in the File menu while painting the radio](docs/project-menu.png)](docs/project-menu.png)
+
+1. Click **Save project** in the toolbar or choose **File → Save project…**. You can save while assigning priorities, before applying a preview, or after **Apply optimization**. Choose a filename ending in `.tdproj`.
+2. Choose **File → Open project…**, press **Ctrl+O** or drop the `.tdproj` file into TexelDolphin by itself. A draft opens in **Optimize** with the saved level, priority overlay, tool, brush size, preview mode, linked or independent marks and atlas settings. **Cancel** returns to the model as it was before that draft.
+3. If you saved after applying, the project reopens with the baked textures and UVs. Select **Optimize** to adjust your priorities on the original high-resolution source. If you edit UVs or textures after applying, the next optimization starts from that edited result and keeps the marks for the corresponding faces.
+
+[Reopened radio with two painted priorities](docs/project-resume.png) · [Restored polygon override on LOD 2](docs/project-draft.png) · [Compact window](docs/project-compact.png)
+
+Each project includes the imported GLB or FBX, any referenced external texture files, UV and image edits, and separate priority marks for each LOD. Projects can be large and contain the original asset, so share them with the same care as the source model. The built-in radio uses the sample bundled with the editor. TexelDolphin checks file integrity and mesh and triangle counts before replacing the current document.
+
+Undo history starts fresh when you reopen. Apply or cancel any pending Feather brush blend before saving. GLB and DolphinDotNet exports contain the finished model only. Keep the project to edit the priorities again.
 
 ## Tools
 
@@ -38,7 +52,7 @@ It supports adaptive texture resolution using the Texture optimizer, blends othe
 5. **Critical minimum** reserves the long side of each protected region in pixels. The packer first tries to keep source resolution. If a region must shrink, check the lowest retained linear resolution reported and confirm before applying. If the minimum cannot fit, increase the size, lower the minimum or protect fewer areas. **Fix seams** blends small opaque color differences on Base color and Emission. Padding stays active independently.
 6. During preview, Ctrl+Z and Ctrl+Y step through strokes and settings. **Cancel** discards the preview. **Apply optimization** updates all levels as one undoable edit and opens LOD Compare. Ctrl+S embeds all levels in a GLB. Export with **All LODs** for separate files. Leave the DolphinDotNet limit at 256 px and check the mip count so compilation preserves the intended sizes.
 
-Each level uses its own original images. Reopening Optimize in the same session reuses the master and priorities until you edit the resulting UVs or textures. Keep the high-resolution original separately. A saved GLB contains the baked images and coordinates only.
+Each level uses its own original images. [Save a project](#save-and-resume-a-project) to keep the master and priorities available across sessions.
 
 The optimizer requires untransformed texture coordinates inside 0–1. It packs connected triangles of equal priority into pixel-aligned rectangles. It can combine compatible charts and identical solid samples, and groups lower-priority patches when space is tight. Solid samples need only one texel. Rectangles keep their orientation for normal maps. Maps on the same UV set move together, with separate layouts for independent UV channels or texture sets. Padding is two pixels at 128 and 256 px and one at 32 and 64 px. Check fine details and contrast at game distance. The optimizer does not simplify geometry. Splitting shared vertices can increase vertex count, including beyond DolphinDotNet's 65,535 vertex limit per primitive.
 
@@ -144,7 +158,7 @@ For the scripted checks, install Python Playwright, Pillow and Chromium. After p
 
 Run `python3 tests/polygons.py` for face selection, boundary isolation, automatic blending, repeat edits and combined undo/redo. It accepts a screenshot directory, the packaged web directory and optionally the three-LOD Field_Radio.fbx fixture. The FBX pass writes `polygon-export.json` in the screenshot directory for the compiler bridge.
 
-Run `python3 tests/uvmaps.py` to check exported UVs, colors and undo in all four selection modes on both color maps. Run `python3 tests/optimize.py` to verify priority painting, atlas sizes, texture sampling, linked levels, independent overrides, overflow, undo and multi-map GLB export. To include a three-LOD FBX and capture the compiler jobs, run the following in Bash with Blender available.
+Run `python3 tests/uvmaps.py` to check exported UVs, colors and undo in all four selection modes on both color maps. Run `python3 tests/optimize.py` to verify priority painting, atlas sizes, texture sampling, linked levels, independent overrides, overflow, undo and multi-map GLB export. Run `python3 tests/projects.py` to check draft and applied projects, per-LOD overrides, edited UVs, external textures, repeated optimization, damaged files and exported pixel equality. To include a three-LOD FBX and capture the compiler jobs, run the following in Bash with Blender available.
 
 ```sh
 out=$(mktemp -d)
@@ -152,6 +166,7 @@ PYTHONPATH=tests python3 -c 'from panel import seam_panel; import sys; sys.stdou
 blender -b --factory-startup --python tests/fixture.py -- "$out/Emission_LODs.glb" "$out/Emission_LODs.fbx"
 python3 tests/uvmaps.py "$out" release/TexelDolphin/web "$out/Emission_LODs.fbx"
 python3 tests/optimize.py "$out/optimize" release/TexelDolphin/web "$out/Emission_LODs.fbx"
+python3 tests/projects.py "$out/projects" release/TexelDolphin/web "$out/Emission_LODs.fbx"
 ```
 
 tests/capture.py reads the loopback preview. Run `python3 tests/islands.py` to exercise the packaged controls and compare saved GLB positions and UVs. Supply a screenshot directory as the first argument to capture the editor at two window sizes. tests/flows.py takes a scratch directory followed by optional model paths and runs against the packaged web files, intercepting export messages. tests/fixture.py uses Blender in background mode to convert the resulting radio.glb to an embedded FBX. Build tests/bridge/check.csproj to the same output directory as a Linux build of DolphinDotNet.Assets to process the captured JSON jobs with the real compiler. tests/host.sh takes a full DolphinDotNet checkout and an absolute output executable path. Run that executable with a storage root containing an sd directory and one or more sd:/file.dndmodel arguments.

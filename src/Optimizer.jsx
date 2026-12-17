@@ -5,6 +5,7 @@ import {Switch,Dropdown} from './Editor'
 import {Viewport,useThumbnails,displayPositions} from './Viewport'
 import {optimizerSession,remember,destination,optimizeLevel,disposeLevel,installLevel} from './atlasBaker.js'
 import {sizes,priorities} from './packing'
+import {minimums,radii,tools,modes} from './projectFormat'
 import {paintStroke,pickFaces} from './priority'
 import {slots} from './assets'
 import './optimizer.css'
@@ -15,9 +16,8 @@ const amount=n=>Number(n.toFixed(1))
 const memory=n=>n>=1048576?amount(n/1048576)+' MiB':amount(n/1024)+' KiB'
 const percent=n=>Math.floor(100*n)+'%'
 
-export function newDraft(asset){
-  const session=optimizerSession(asset)
-  return {session,output:destination(session),config:session.config,past:[],future:[],results:[]}
+export function newDraft(asset,session=optimizerSession(asset)){
+  return {session,output:destination(session),config:session.config,view:session.view,past:[],future:[],results:[]}
 }
 
 // Decorate the viewport clone only. Keep the underlying mesh available for
@@ -113,9 +113,11 @@ function warningFor(results,variants){
 export function Optimizer({draft,finish,views,notify,update,rev}){
   const {session,config}=draft,{display,levels}=session
   const {variants}=display
-  const [index,choose]=useState(0),[tool,setTool]=useState('Island'),[mode,setMode]=useState('Model')
-  const [priority,assign]=useState(4),[overlay,setOverlay]=useState(true),[linked,link]=useState(true)
-  const [radius,setRadius]=useState(24),[active,enable]=useState(true)
+  const view=draft.view
+  const [index,choose]=useState(view?.index??0),[tool,setTool]=useState(view?.tool??'Island'),[mode,setMode]=useState(view?.mode??'Model')
+  const [priority,assign]=useState(view?.priority??4),[overlay,setOverlay]=useState(view?.overlay??true),[linked,link]=useState(view?.linked??true)
+  const [radius,setRadius]=useState(view?.radius??24),[active,enable]=useState(true)
+  draft.view={index,tool,mode,priority,overlay,linked,radius}
   const [leftWire,wireLeft]=useState(false),[rightWire,wireRight]=useState(false)
   const [paintRev,redraw]=React.useReducer(n=>n+1,0)
   const decorate=useMemo(()=>overlay?model=>tint(model,levels[index]):null,[index,levels,overlay,rev,paintRev])
@@ -169,7 +171,7 @@ export function Optimizer({draft,finish,views,notify,update,rev}){
   function apply(){
     if(!results||pending||error)return
     if(warnings.length&&!window.confirm(warnings.join('\n')+'\n\nApply with reduced detail?'))return
-    remember(output,session,config)
+    remember(output,session,config,draft.view)
     draft.applied=true
     finish(output,index)
   }
@@ -178,7 +180,7 @@ export function Optimizer({draft,finish,views,notify,update,rev}){
       <div className="pair opt-bars">
         <div className="bar"><strong>Source</strong><Switch value={overlay} set={setOverlay}>Priority overlay</Switch></div>
         <div className="bar"><strong>Optimized</strong>
-          <div className="seg">{['Model','Atlas','All LODs'].map(m=>
+          <div className="seg">{modes.map(m=>
             <button key={m} aria-pressed={mode===m} className={mode===m?'active':''} onClick={()=>setMode(m)}>{m}</button>)}</div>
         </div>
       </div>
@@ -210,20 +212,20 @@ export function Optimizer({draft,finish,views,notify,update,rev}){
       <div className="section">
         <h2>Texture optimizer</h2>
         <h3>Assign priority</h3>
-        <div className="seg">{['Island','Polygon','Brush'].map(m=><button key={m}
+        <div className="seg">{tools.map(m=><button key={m}
           aria-pressed={active&&tool===m} className={active&&tool===m?'active':''}
           onClick={()=>{setTool(m);enable(true)}}>{m}</button>)}</div>
         <div className="priority">{[4,3,2,1,0].map(p=>
           <button key={p} aria-pressed={p===priority} onClick={()=>{assign(p);enable(true)}}>
             <i style={{background:colors[p]}}/>{priorities[p]}{p===priority&&<Check weight="bold"/>}
           </button>)}</div>
-        {tool==='Brush'&&<Dropdown label="Brush radius" value={radius} values={[4,8,16,24,32,48,64,96].map(pixels)} set={v=>setRadius(+v)}/>}
+        {tool==='Brush'&&<Dropdown label="Brush radius" value={radius} values={radii.map(pixels)} set={v=>setRadius(+v)}/>}
         <Switch value={linked} set={link}>Link priorities</Switch>
         <p>{!active?'Choose a tool to resume painting.':linked?'Mark the source to update matching surfaces on all levels.':'Marks affect only '+variants[index].label+'.'}</p>
       </div>
       <div className="section">
         <h3>Atlas settings</h3>
-        <Dropdown label="Critical minimum" value={config.minimum} values={[1,2,4,8,16,24,32,64,128].map(pixels)} set={v=>change({minimum:+v})}/>
+        <Dropdown label="Critical minimum" value={config.minimum} values={minimums.map(pixels)} set={v=>change({minimum:+v})}/>
         <Switch value={config.fix} set={fix=>change({fix})}>Fix seams</Switch>
       </div>
       <div className="section opt-budget" aria-live="polite">

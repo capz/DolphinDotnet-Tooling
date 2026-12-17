@@ -1,0 +1,154 @@
+import * as T from 'three'
+import {demoAsset,readAsset,mats,slots} from './assets.js'
+import {appliedOptimization,destination,optimizerSession,remember} from './atlasBaker.js'
+import {copyCorners} from './polygon.js'
+import {invalid,projectReader,projectWriter,restoreRegions,storeRegions} from './projectFormat.js'
+
+const uvNames=g=>Object.keys(g.attributes).filter(k=>/^uv\d*$/.test(k))
+const triangles=g=>(g.index||g.attributes.position).count/3
+const png=canvas=>new Promise((resolve,reject)=>canvas.toBlob(
+  blob=>blob?resolve(blob):reject(Error('Could not encode an edited texture.')),'image/png'))
+
+// Imported files retain all of their rigging, animations, FBX material groups
+// and vertex attributes. The editor only changes UVs, duplicates corners and
+// replaces textures with canvases. Save those changes over the imported scene.
+async function snapshot(writer,asset){
+  const textures=new Map(),images=[],meshes=[]
+  for(const mesh of asset.meshes){
+    const g=mesh.geometry
+    const uv=uvNames(g).map(name=>({name,data:writer.add(g.attributes[name].array)}))
+    const bindings=[]
+    for(const [mi,mat] of mats(mesh).entries())for(const slot of Object.keys(slots)){
+      const t=mat[slot]
+      if(!(t?.image instanceof HTMLCanvasElement))continue
+      if(!textures.has(t)){
+        textures.set(t,images.length)
+        images.push({data:writer.add(await png(t.image)),name:t.name,channel:t.channel,flipY:t.flipY,anisotropy:t.anisotropy})
+      }
+      bindings.push({mi,slot,texture:textures.get(t)})
+    }
+    meshes.push({name:mesh.name,count:triangles(g),vertices:g.attributes.position.count,
+      index:g.index?writer.add(new Uint32Array(g.index.array)):null,uv,bindings})
+  }
+  return {meshes,images}
+}
+
+export async function saveProject(asset,draft,workspace){
+  const writer=projectWriter(),stages=[]
+  // An unapplied draft may be on top of a previously applied optimization.
+  // Keep the two separate so Cancel returns to the exact previous result.
+  let current=asset
+  for(;;){
+    const stage=await snapshot(writer,current)
+    stages.unshift(stage)
+    const saved=appliedOptimization(current)
+    if(!saved)break
+    const session=optimizerSession(saved.source)
+    session.levels.forEach((parts,i)=>parts.forEach((part,j)=>part.weights=saved.weights[i][j]))
+    stage.applied=storeRegions(writer,session,saved.config,saved.view)
+    stage.edited=saved.edited
+    current=saved.source
+  }
+  const inputs=current.inputs?.map(file=>({name:file.name,type:file.type,data:writer.add(file)}))
+  if(!inputs&&!current.demo)invalid('The input model is unavailable.')
+  const pending=draft?storeRegions(writer,draft.session,draft.config,draft.view):null
+  return writer.finish({inputs:inputs||[],demo:current.demo,stages,pending,workspace})
+}
+
+// Recover duplicated corners from the original triangle order. No position,
+// skin weight, animation or material data is inferred from a GLB conversion.
+function geometryFor(reader,original,saved){
+  const n=original.attributes.position.count,extra=saved.vertices-n
+  const mismatch='Project geometry does not match the source triangles.'
+  if(!Number.isInteger(saved.vertices)||extra<0||saved.count!==triangles(original)||
+    extra>saved.count*3||!!original.index!==(saved.index!==null))invalid(mismatch)
+  let geometry
+  if(original.index){
+    const bytes=reader.get(saved.index)
+    if(bytes.length!==original.index.count*4)invalid(mismatch)
+    const indices=new Uint32Array(bytes.slice().buffer),copies=new Array(extra).fill(-1)
+    for(const [i,id] of indices.entries()){
+      const src=original.index.getX(i)
+      if(id===src)continue
+      if(id<n||id>=saved.vertices||(copies[id-n]!==-1&&copies[id-n]!==src))invalid(mismatch)
+      copies[id-n]=src
+    }
+    if(copies.includes(-1))invalid(mismatch)
+    geometry=extra?copyCorners(original,copies,Array.from(indices)):original.clone()
+  }else{
+    if(extra)invalid(mismatch)
+    geometry=original.clone()
+  }
+  const names=new Set(uvNames(geometry))
+  for(const {name,data} of saved.uv){
+    if(!names.delete(name))invalid(mismatch)
+    const bytes=reader.get(data),a=geometry.attributes[name]
+    if(a.array.byteLength!==bytes.length)invalid(mismatch)
+    const values=new Float32Array(bytes.slice().buffer)
+    if(!values.every(Number.isFinite))invalid(mismatch)
+    a.array.set(values)
+    a.needsUpdate=true
+  }
+  if(names.size)invalid(mismatch)
+  return geometry
+}
+
+async function restoreSnapshot(reader,asset,stage){
+  if(!Array.isArray(stage.meshes)||stage.meshes.length!==asset.meshes.length||!Array.isArray(stage.images))
+    invalid('The project mesh list does not match the input model.')
+  const textures=new Map()
+  for(const [i,mesh] of asset.meshes.entries()){
+    const saved=stage.meshes[i]
+    if(saved.name!==mesh.name)invalid('The project mesh order does not match the input model.')
+    mesh.geometry=geometryFor(reader,mesh.geometry,saved)
+    if(!saved.bindings.length)continue
+    const materials=mats(mesh).map(m=>m.clone())
+    for(const {mi,slot,texture} of saved.bindings){
+      if(!Number.isInteger(mi)||!materials[mi]||!Object.hasOwn(slots,slot)||
+        !Number.isInteger(texture)||!stage.images[texture])invalid()
+      if(!textures.has(texture)){
+        const old=materials[mi][slot]
+        const {data,name,channel,flipY,anisotropy}=stage.images[texture]
+        if(typeof name!=='string'||typeof flipY!=='boolean'||!Number.isInteger(channel)||channel<0||channel>3||
+          !Number.isFinite(anisotropy)||anisotropy<1||anisotropy>16)invalid()
+        const image=await createImageBitmap(new Blob([reader.get(data)],{type:'image/png'}))
+        const canvas=document.createElement('canvas')
+        canvas.width=image.width;canvas.height=image.height
+        try{canvas.getContext('2d').drawImage(image,0,0)}finally{image.close()}
+        const t=old?old.clone():new T.Texture()
+        if(!old)t.colorSpace=T.SRGBColorSpace
+        t.source=new T.Source(canvas)
+        Object.assign(t,{name,channel,flipY,anisotropy,needsUpdate:true})
+        textures.set(texture,t)
+      }
+      materials[mi][slot]=textures.get(texture)
+    }
+    mesh.material=Array.isArray(mesh.material)?materials:materials[0]
+  }
+}
+
+export async function openProject(file){
+  const reader=await projectReader(file)
+  const {inputs,demo,stages,pending,workspace}=reader.document
+  if(typeof demo!=='boolean'||!Array.isArray(inputs)||!Array.isArray(stages)||!stages.length||stages[0].applied||
+    (demo?inputs.length:!inputs.length))invalid()
+  const files=inputs.map(({name,data,type})=>{
+    if(typeof name!=='string'||!name||/[\\/]/.test(name))invalid()
+    return new File([reader.get(data)],name,{type})
+  })
+  let asset=demo?await demoAsset():await readAsset(files)
+  await restoreSnapshot(reader,asset,stages[0])
+  for(const stage of stages.slice(1)){
+    if(!stage.applied||typeof stage.edited!=='boolean')invalid()
+    const session=optimizerSession(asset)
+    restoreRegions(reader,session,stage.applied)
+    asset=destination(session)
+    await restoreSnapshot(reader,asset,stage)
+    remember(asset,session,session.config,session.view,stage.edited)
+  }
+  const {tab,index,left}=workspace
+  if(![0,1,3].includes(tab)||![index,left].every(i=>Number.isInteger(i)&&i>=0&&i<asset.variants.length))invalid()
+  const session=pending?optimizerSession(asset):null
+  if(session)restoreRegions(reader,session,pending)
+  return {asset,workspace,session}
+}

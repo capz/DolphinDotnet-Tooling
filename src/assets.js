@@ -78,15 +78,16 @@ export async function readAsset(files){
   const file=files.find(f=>/\.(glb|fbx)$/i.test(f.name))
   if(!file)throw Error('Open a GLB or FBX model. Select any external textures with it.')
   const manager=new T.LoadingManager()
-  const urls=new Map(),embedded=new Set(),missing=[]
-  for(const f of files)if(f!==file)urls.set(f.name.toLowerCase(),URL.createObjectURL(f))
+  const urls=new Map(),embedded=new Set(),missing=[],used=new Set()
+  for(const f of files)if(f!==file)urls.set(f.name.toLowerCase(),{file:f,url:URL.createObjectURL(f)})
   manager.setURLModifier(path=>{
     if(/^blob:/i.test(path)){embedded.add(path);return path}
     if(/^data:/i.test(path))return path
     const base=basename(decodeURIComponent(path))
     const local=urls.get(base.toLowerCase())
     if(!local)throw Error('Include '+base+' when opening the model.')
-    return local
+    used.add(local.file)
+    return local.url
   })
   manager.onError=p=>missing.push(basename(p).slice(0,60))
   try{
@@ -124,8 +125,16 @@ export async function readAsset(files){
       })
     }
     if(missing.length)throw Error('Could not decode model textures. Check embedded images or include PNG/JPEG sidecars.')
-    return indexScene(root,file.name,clips)
-  }finally{for(const url of [...urls.values(),...embedded])URL.revokeObjectURL(url)}
+    const asset=indexScene(root,file.name,clips)
+    // Keep an immutable copy, including only sidecars referenced by this
+    // model. A later project save must work if the input files have moved.
+    asset.inputs=[new File([bytes],file.name,{type:file.type})]
+    for(const f of used)asset.inputs.push(new File([await f.arrayBuffer()],f.name,{type:f.type}))
+    return asset
+  }finally{
+    for(const {url} of urls.values())URL.revokeObjectURL(url)
+    for(const url of embedded)URL.revokeObjectURL(url)
+  }
 }
 
 export async function exportGlb(asset,idx=null,game=false,limit=Infinity,approximate=false){
