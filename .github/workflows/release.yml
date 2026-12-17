@@ -1,9 +1,8 @@
 name: Release TexelDolphin
 
 on:
-  # Run in the base repository even for fork merges. Never check out a PR head.
-  pull_request_target:
-    types: [closed]
+  # Resolve the pushed main SHA to a merged PR before reserving any version.
+  push:
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -15,14 +14,9 @@ on:
 permissions:
   contents: read
 
-# Different merges always have separate queues. Retries for one PR serialize.
-concurrency:
-  group: release-pr-${{ github.event.pull_request.number || inputs.pr }}
-  cancel-in-progress: false
-
 jobs:
   version:
-    if: github.event.pull_request.merged == true || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    if: github.ref == 'refs/heads/main' && !github.event.deleted
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -34,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: tools
       - id: tag
@@ -45,6 +39,7 @@ jobs:
 
   build:
     needs: version
+    if: needs.version.outputs.version != ''
     uses: ./.github/workflows/windows.yml
     with:
       version: ${{ needs.version.outputs.version }}
@@ -52,6 +47,9 @@ jobs:
 
   publish:
     needs: [version, build]
+    concurrency:
+      group: publish-pr-${{ needs.version.outputs.pr }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
       contents: write

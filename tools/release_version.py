@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 
 # The initial checkout shipped as a 0.1.1 development build.
@@ -39,6 +40,22 @@ def api(*args):
     return json.loads(subprocess.check_output(['gh', 'api', *args]))
 
 
+def merged_pr_for_push(repo, sha):
+    # GitHub reports the resulting commit for merge, squash and rebase merges.
+    # Association alone is insufficient: a direct push can be part of a PR.
+    # Allow for a short delay while GitHub indexes the merge.
+    for delay in (0, 2, 4, 8, 16):
+        if delay:
+            time.sleep(delay)
+        for candidate in api(f'repos/{repo}/commits/{sha}/pulls?per_page=100'):
+            if (candidate['base']['ref'] == 'main' and candidate['merged_at']
+                    and candidate['merge_commit_sha'] == sha):
+                pr = api(f"repos/{repo}/pulls/{candidate['number']}")
+                if pr['merged'] and pr['merge_commit_sha'] == sha:
+                    return pr
+    return None
+
+
 def reserve(repo, pr):
     if not (pr.get('merged') and pr['base']['ref'] == 'main' and
             pr['base']['repo']['full_name'] == repo and
@@ -68,7 +85,10 @@ if __name__ == '__main__':
         number = int(event['inputs']['pr'])
         pr = api(f'repos/{repo}/pulls/{number}')
     else:
-        pr = event['pull_request']
+        pr = merged_pr_for_push(repo, os.environ['GITHUB_SHA'])
+        if pr is None:
+            print('No matching merged PR for this push to main. Skipping release.')
+            sys.exit(0)
     version = reserve(repo, pr)
     print(f"PR #{pr['number']} → TexelDolphin {version}")
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
