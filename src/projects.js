@@ -2,7 +2,8 @@ import * as T from 'three'
 import {demoAsset,readAsset,mats,slots} from './assets.js'
 import {appliedOptimization,destination,optimizerSession,remember} from './atlasBaker.js'
 import {copyCorners} from './polygon.js'
-import {validateRig} from './rig.js'
+import {bonesOf,validateRig} from './rig.js'
+import {checkFit} from './eyeProfile.js'
 import {invalid,projectReader,projectWriter,restoreRegions,storeRegions} from './projectFormat.js'
 
 const uvNames=g=>Object.keys(g.attributes).filter(k=>/^uv\d*$/.test(k))
@@ -57,7 +58,9 @@ export async function saveProject(asset,draft,workspace){
   // Keep legacy projects readable. Older editors must reject a rig project
   // rather than silently dropping corrections when saving it again.
   const playback=workspace.tab===4?asset.playback:undefined
-  return writer.finish({inputs:inputs||[],demo:current.demo,stages,pending,workspace,rig,playback},rig||workspace.tab===4?2:1)
+  const eyes=asset.eyes?checkFit(asset.eyes,bonesOf(asset.root).map(b=>b.name)):undefined
+  const version=eyes||workspace.tab===5?3:rig||workspace.tab===4?2:1
+  return writer.finish({inputs:inputs||[],demo:current.demo,stages,pending,workspace,rig,playback,eyes},version)
 }
 
 // Recover duplicated corners from the original triangle order. No position,
@@ -152,7 +155,8 @@ export async function openProject(file){
     remember(asset,session,session.config,session.view,stage.edited)
   }
   const {tab,index,left}=workspace
-  if(![0,1,3,4].includes(tab)||![index,left].every(i=>Number.isInteger(i)&&i>=0&&i<asset.variants.length))invalid()
+  if(![0,1,3,4,5].includes(tab)||![index,left].every(i=>Number.isInteger(i)&&i>=0&&i<asset.variants.length))invalid()
+  if(reader.document.eyes)asset.eyes=checkFit(reader.document.eyes,bonesOf(asset.root).map(b=>b.name))
   asset.rig=validateRig(asset,reader.document.rig)
   const playback=reader.document.playback
   if(playback){

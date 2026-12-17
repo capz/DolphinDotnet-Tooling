@@ -31,6 +31,7 @@ Undo history starts fresh when you reopen. Apply or cancel any pending Feather b
 - **UV Editor** works on an existing UV set. Select a vertex, edge, polygon or island and drag. Shift-click to add to the selection. Right-drag pans the atlas. Scroll zooms. Select all enables whole-map transforms. Use the U and V controls to nudge by pixels. Positive V follows the source UV convention.
 - **Optimize** assigns more of a 256, 128, 64 or 32 px atlas to the parts of a model you want to keep sharp. Paint priorities on the source, preview every level and apply all UV and image changes together.
 - **Animation** plays imported clips, shows the skeleton and lets you adjust bones. You can also edit joints in the rest pose on a rig without clips.
+- **Eyes** previews AnimalTown’s 22 animated eye meshes on a rigged villager. You can place each eye, choose allowed presets and set the in-game default.
 - **Drag texture in 3D** is available in **UV Editor** in Polygon and Island modes. Turn it on and left-drag a detail directly on the model. The texture follows the pointer while the UV outline moves the opposite way on the atlas. Shift-click to add polygons or islands on the same mesh and drag any one of them to move the group. Enable **Snap to pixels** for whole-pixel steps.
 - **Polygon and island transforms** use the center of the initial selection bounds. Drag any corner to scale both axes uniformly. Drag the circular handle to rotate clockwise or counterclockwise. Hold Shift while rotating for 15° increments. Selected faces or islands move, scale and rotate together. The 3D view updates while you drag. Escape cancels a drag.
 - **Exact values** are available under Transform in Island mode. Type a positive percentage in Uniform scale or degrees in Rotation and press Enter. Positive angles turn clockwise in the atlas. The values refer to the current selection. Enter 100% and 0° to restore the starting size and orientation while keeping any translation. Selecting a different set establishes a new starting point. Use Ctrl+Z and Ctrl+Y to undo or redo edits. Each drag counts as one of up to 25 commands per open document.
@@ -39,6 +40,24 @@ Undo history starts fresh when you reopen. Apply or cancel any pending Feather b
 - **Seam padding** copies edge colors into unused pixels before smooth downsizing and after resizing. For tightly packed atlases, inspect the result at multiple distances. For transformed or repeating UVs outside the atlas disable padding. The tool preserves normalized UVs when resizing. It does not repaint textures to follow moved islands or reconnect broken normals. Changing coordinates can introduce new seams. Save a full-size copy before reducing images and resize from that master each time.
 - **DolphinDotNet** creates a new folder for the successful `.dndmodel` files and `Export.txt`. Choose 256 px and two mip levels as a starting point for props. Check the report for the package and texture memory estimate. If the material uses unsupported PBR effects, inspect the effect of diffuse approximation in game before accepting it. It may discard normal and metallic shading.
 - **glTF 2.0** writes embedded GLB. The export panel creates one GLB per LOD, zipped together for multiple levels. If preparation fails for a level, the ZIP contains the successful levels and the dialog lists the errors. File → Save GLB copy keeps all variants in a single document at their edited sizes. Some viewers show these groups simultaneously. The editor does not write FBX.
+
+### Fit AnimalTown villager eyes
+
+1. Open a rigged villager and select **Eyes**. Check **Face fit** first. This identifies the villager in AnimalTown, selects its stock attachment and resets placement and approvals when changed. Choose it manually for a renamed file.
+2. Click a preset to preview it. Use **+** to add it to **Approved presets**. Drag rows to reorder, or click a row’s grip to move it to the top. The grip also accepts the up and down arrow keys. The first entry is the default when no approved choice is known. A preview alone never changes that list.
+3. Drag inside an eye ring to position it. In **Front**, dragging changes spacing and height. In **Side**, it changes depth and height. Drag a white handle to resize. Turn off **Mirror eyes** to edit each side separately. Dimensions use thousandths of the model height. **Reset placement** keeps the approved list.
+4. Choose a clip and press **Play** to check motion. Use **Blink**, **Gaze** and **Show original** to inspect the fit. Some villagers have no clips. In **Surface & fur cover**, adjust the optional second joint, its weight and the colored patch covering the original painted eyes. Check the profile from several angles for clipping.
+5. Save a **.tdproj** for later editing. After an edit, the profile also travels with GLB copies and each Windows **DolphinDotNet** export. The game draws the eyes separately. A standard GLB viewer will only show the original model.
+
+To apply a profile, run this from an [AnimalTown checkout](https://github.com/capz/AnimalTown/pull/267) with eye support, substituting your exported path.
+
+```sh
+dotnet run --project tools/AnimalTown.Tools -c Release -- model-eyes . "/path/to/Wolf_edited.dndmodel"
+```
+
+For Wolf, this writes `assets/models/villagers/eyes/wolf.eyes`. Include that file in the next game build. The cooker rebinds the joints by name and embeds the profile in the game’s normalized models, preserving its animation, winding, LODs and texture streaming. Remove the override and rebuild to restore the stock fit. There is no live connection to a running game.
+
+The preset IDs, face patches, joint fits, polygon shapes and colors come from [AnimalTown’s eye study](https://github.com/capz/AnimalTown/commit/a8662d031e8f2c55a336e808c07c7756c125ed68). Regenerate the tables with `python3 tools/eye_catalog.py ../AnimalTown` from TexelDolphin. The project stores the editable profile. GLB stores the 96-byte ATEY v1 record in `asset.extras.animalTownEyes` as base64. The packaged compiler places it after the aligned model sections. Models without eye edits keep their existing format.
 
 ### Preview animations and adjust bones
 
@@ -182,6 +201,8 @@ The packaged application starts from `release/TexelDolphin/TexelDolphin.exe`. Th
 For the scripted checks, install Python Playwright, Pillow and Chromium. After publishing, run `python3 tests/seams.py` for the controlled resize comparison and `python3 tests/feather.py` for 3D painting, undo/redo, linked LODs, 2K textures and embedded GLB checks. Both scripts accept an optional screenshot directory as the first argument and an optional packaged web directory as the second. The [brush verification notes](docs/feather-brush.md) describe the optional FBX pass.
 
 Run `python3 tests/animation.py "$out/animation" /path/to/fox.glb /path/to/fox.fbx` to check playback, handle drags, per-clip and all-clip offsets, pivots, project reload, optimization and export. Supply a skinned, textured GLB with Walking and Running clips and a LeftForeArm bone. The final animated FBX argument is optional. The script captures screenshots and writes `animation-export.json` for the compiler bridge. The rig unit tests use a generated skeleton and need no external assets.
+
+Run `python3 tests/eyes.py "$out/eyes" ../AnimalTown/assets/models/villagers/villager_wolf.glb ../AnimalTown/assets/models/villagers/villager_cockerspaniel.glb` to check dragging, scaling, independent placement, motion, approved order, project and GLB reload and compiler handoff. The spaniel is optional. The unit tests cover every face and preset pairing without external models.
 
 Run `python3 tests/polygons.py` for face selection, boundary isolation, automatic blending, repeat edits and combined undo/redo. It accepts a screenshot directory, the packaged web directory and optionally the three-LOD Field_Radio.fbx fixture. The FBX pass writes `polygon-export.json` in the screenshot directory for the compiler bridge.
 

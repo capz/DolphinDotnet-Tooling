@@ -6,7 +6,8 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {zipSync} from 'fflate'
 import {makeDemo} from './demo'
 import {exportBatch} from './exportBatch.js'
-import {applyRig,nameTargets} from './rig.js'
+import {applyRig,bonesOf,nameTargets} from './rig.js'
+import {decodeFit,eyeExtension} from './eyeProfile.js'
 
 export const slots={map:'Base color',normalMap:'Normal',roughnessMap:'Roughness',metalnessMap:'Metallic',aoMap:'Occlusion',emissiveMap:'Emission',alphaMap:'Alpha'}
 export const bridge=window.chrome?.webview
@@ -95,10 +96,11 @@ export async function readAsset(files){
   manager.onError=p=>missing.push(basename(p).slice(0,60))
   try{
     const bytes=await file.arrayBuffer()
-    let root,clips
+    let root,clips,eyes
     if(/\.glb$/i.test(file.name)){
       const gltf=await new GLTFLoader(manager).parseAsync(bytes,'')
       root=gltf.scene; clips=gltf.animations
+      eyes=gltf.parser.json.asset.extras?.animalTownEyes
     }else{
       const ready=new Promise(resolve=>manager.onLoad=resolve)
       manager.itemStart('fbx')
@@ -129,6 +131,10 @@ export async function readAsset(files){
     }
     if(missing.length)throw Error('Could not decode model textures. Check embedded images or include PNG/JPEG sidecars.')
     const asset=indexScene(root,file.name,clips)
+    if(eyes!=null){
+      if(typeof eyes!=='string'||eyes.length!==128)throw Error('Invalid villager eye record.')
+      asset.eyes=decodeFit(Uint8Array.from(atob(eyes),c=>c.charCodeAt(0)),bonesOf(root).map(b=>b.name))
+    }
     // Keep an immutable copy, including only sidecars referenced by this
     // model. A later project save must work if the input files have moved.
     asset.inputs=[new File([bytes],file.name,{type:file.type})]
@@ -152,7 +158,9 @@ export async function exportGlb(asset,idx=null,game=false,limit=Infinity,approxi
     }
     if(o.geometry.attributes.position.count>65535)throw Error(o.name+' exceeds 65,535 vertices. Split this primitive first.')
   })
-  const result=await new GLTFExporter().parseAsync(scene,{binary:true,trs:true,animations,onlyVisible:true,maxTextureSize:limit})
+  const exporter=new GLTFExporter()
+  if(asset.eyes)exporter.register(eyeExtension(asset.eyes))
+  const result=await exporter.parseAsync(scene,{binary:true,trs:true,animations,onlyVisible:true,maxTextureSize:limit})
   return new Uint8Array(result)
 }
 export function saveBlob(bytes,name){

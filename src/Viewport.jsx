@@ -135,7 +135,7 @@ function studio(canvas,asset,withAxes=false) {
     dispose:()=>{clearDecoration?.();axes?.dispose();ground.geometry.dispose();ground.material.dispose();overlay.dispose();env.dispose();renderer.dispose()}}
 }
 
-export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,selection,onTextureDrag,stopTextureDrag,brush,decorate,brushRadius}){
+export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,selection,onTextureDrag,stopTextureDrag,brush,decorate,brushRadius,children}){
   const canvas=useRef(),viewer=useRef(),[pan,setPan]=useState(false)
   const ring=useRef()
   const info=useRef()
@@ -198,6 +198,7 @@ export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,
     {choose&&<select aria-label={'Level of detail '+slot} value={index} onChange={e=>choose(+e.target.value)}>
       {asset.variants.map((l,i)=><option key={i} value={i}>{l.label}</option>)}
     </select>}
+    {children}
     <div className="tools">
       <button title="Pan with left mouse" className={pan?'on':''} onClick={()=>{if(stopTextureDrag?.()!==false)setPan(true)}}><ArrowsOutCardinal/></button>
       <button title="Orbit with left mouse" onClick={()=>{stopTextureDrag?.();setPan(false)}}><ArrowsClockwise/></button>

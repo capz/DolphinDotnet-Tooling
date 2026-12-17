@@ -10,8 +10,9 @@ import {Optimizer,newDraft} from './Optimizer'
 import {saveProject,openProject} from './projects'
 import {ExportResults} from './ExportResults'
 import {Animation} from './Animation'
+import {Eyes} from './Eyes'
 
-const tabs=['Texture','UV Editor','Optimize','LOD Compare','Animation']
+const tabs=['Texture','UV Editor','Optimize','LOD Compare','Animation','Eyes']
 const options=values=>values.map(v=>[v,v])
 function ExportPanel({asset,index,notify,busy,setBusy}){
   const [result,setResult]=useState(null)
@@ -113,7 +114,7 @@ function App(){
   const update=()=>Rev(v=>v+1)
   function notify(s){clearTimeout(timer.current);Msg(s);timer.current=setTimeout(()=>Msg(''),7000)}
   function reset(){
-    for(const k of ['a','b','edit','rig'])views[k]?.reset()
+    for(const k of ['a','b','edit','rig','eyes'])views[k]?.reset()
     Distance(2)
   }
   function changeDistance(value){
@@ -201,7 +202,7 @@ function App(){
     View:[...tabs.map((t,i)=>[t,()=>Tab(i)]),['Frame model',reset],['Controls & formats',()=>Dialog('help')]]
   }
   const state={asset,rev,views}
-  return <main onDragOver={e=>{e.preventDefault();Drag(true)}} onDragLeave={e=>{if(!e.relatedTarget)Drag(false)}} onDrop={e=>{e.preventDefault();Drag(false);if(!busy)load([...e.dataTransfer.files])}} onPointerDown={()=>Menu('')}>
+  return <main onDragOver={e=>{e.preventDefault();if(e.dataTransfer.types.includes('Files'))Drag(true)}} onDragLeave={e=>{if(!e.relatedTarget)Drag(false)}} onDrop={e=>{e.preventDefault();Drag(false);if(!busy&&e.dataTransfer.files.length)load([...e.dataTransfer.files])}} onPointerDown={()=>Menu('')}>
     <input hidden ref={file} type="file" multiple accept=".glb,.fbx,.tdproj,.png,.jpg,.jpeg,.webp,.bmp,.tga" onChange={openSelected}/>
     <header>
       <input hidden ref={projectFile} type="file" accept=".tdproj" onChange={openSelected}/>
@@ -222,8 +223,9 @@ function App(){
       </div>
     </header>
     <div className="tabs">{tabs.map((t,i)=><button key={i} className={tab===i?'current':''} onClick={()=>{Tab(i);Distance(2)}}>{t}</button>)}</div>
-    {asset?<div className={'workspace'+(tab===4?' animation-workspace':'')}>
-      {tab===4?<Animation key={asset.root.uuid} {...state} {...{index,record}} choose={Index}/>:tab===3?<><div className="compare">
+    {asset?<div className={'workspace'+(tab===4?' animation-workspace':tab===5?' eyes-workspace':'')}>
+      {tab===5?<Eyes key={asset.root.uuid} {...state} {...{index,record}} choose={Index}/>:
+      tab===4?<Animation key={asset.root.uuid} {...state} {...{index,record}} choose={Index}/>:tab===3?<><div className="compare">
         <div className="bar">
           <Switch value={link} set={v=>{if(v)views.b?.copy(views.a);Link(v)}}>{link?<LinkSimple/>:<LinkSimpleBreak/>}Link cameras</Switch>
         </div>
@@ -244,7 +246,7 @@ function App(){
       </Editor>}
     </div>:<div className="empty"><button className="primary" onClick={picker}>Open GLB or FBX</button></div>}
     <footer><span><Circle weight="fill"/>Live preview</span>
-      {(draft||brush||tab===1&&drag3D)?<><span><MouseSimple/>{draft?'Assign priority':brush?brush.label:'Drag texture'} (LMB)</span><span><MouseSimple/>Orbit (Alt + LMB)</span></>:<span><MouseSimple/>Orbit (LMB)</span>}
+      {(draft||brush||tab===1&&drag3D||tab===5)?<><span><MouseSimple/>{draft?'Assign priority':brush?brush.label:tab===5?'Drag to place':'Drag texture'} (LMB)</span><span><MouseSimple/>Orbit (Alt + LMB)</span></>:<span><MouseSimple/>Orbit (LMB)</span>}
       <span><MouseSimple/>Zoom (Wheel)</span><span><MouseSimple/>Pan (RMB)</span>
       <button onClick={()=>Dialog('help')}>Controls &amp; formats</button>
     </footer>
@@ -255,6 +257,7 @@ function App(){
       <p>Select the right-hand model to edit it in Texture or UV Editor. Click a mesh to target it. Drag on the atlas to change UVs, then check the seam in 3D. A resize keeps UV coordinates fixed. Padding extends island colors into empty texels.</p>
       <p>In Optimize, choose a priority and click or brush textured faces on the source. Alt + drag orbits. Set each atlas size below the model. Apply commits all levels together. Ctrl+Z restores them.</p>
       <p>In Animation, choose a clip and press Play. Pause and select a bone to move or rotate it. Joint pivot moves the bend point while preserving the resting mesh. Ctrl+Z undoes a correction.</p>
+      <p>In Eyes, preview a preset and use + to approve it. Drag the first row to change the default. Drag an eye to place it or a handle to resize. Use Side to set depth.</p>
       <p>Ctrl+Shift+S saves a .tdproj with the model, images and optimizer marks, even during preview. Open it from File → Open project. Ctrl+S saves a GLB copy. LOD Compare exports separate files.</p>
       <p>FBX is an import format. Save the original for constraints, animation curves and other authoring features that GLB may omit.</p>
     </section></div>}
