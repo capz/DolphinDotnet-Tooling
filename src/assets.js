@@ -155,7 +155,7 @@ export function outputNames(asset,ids,format){
 }
 export async function exportFiles(asset,ids,format,options){
   const names=outputNames(asset,ids,format),game=format==='dndmodel'
-  if(game&&!bridge)throw Error('Open Texel.exe on Windows to compile .dndmodel files. The browser preview can export embedded GLBs.')
+  if(game&&!bridge)throw Error('Open TexelDolphin.exe on Windows to compile .dndmodel files. The browser preview can export embedded GLBs.')
   const files={}
   for(const [i,id] of ids.entries()){
     const data=await exportGlb(asset,id,game,game?Infinity:options.limit||Infinity,options.approximate)

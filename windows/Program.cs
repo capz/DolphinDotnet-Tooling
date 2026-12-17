@@ -21,7 +21,7 @@ internal sealed class EditorWindow : Form
 
     public EditorWindow()
     {
-        Text = "Texel";
+        Text = "TexelDolphin";
         MinimumSize = new Size(960, 660);
         Size = new Size(1440, 960);
         StartPosition = FormStartPosition.CenterScreen;
@@ -65,7 +65,7 @@ internal sealed class EditorWindow : Form
         }
         catch(Exception ex)
         {
-            MessageBox.Show("Could not start Texel. Install the Microsoft Edge WebView2 Runtime and keep the extracted files together.\n\n"+ex.Message,Text);
+            MessageBox.Show("Could not start TexelDolphin. Install the Microsoft Edge WebView2 Runtime and keep the extracted files together.\n\n"+ex.Message,Text);
             Close();
         }
     }

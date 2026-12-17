@@ -39,6 +39,8 @@ with sync_playwright() as pw:
   p.wait_for_function('window.exportJob != null')
   (out/(name+'.json')).write_text(p.evaluate('JSON.stringify(window.exportJob)'))
  p.locator('.filmstrip img').first.wait_for()
+ assert p.title()=='TexelDolphin · Model editor'
+ assert p.locator('header .brand').inner_text()=='TexelDolphin'
  assert p.locator('.filmstrip img').count()==3
  print('Preview loaded',flush=True)
  doc=save('radio.glb')
@@ -106,6 +108,8 @@ with sync_playwright() as pw:
  p.on('pageerror',lambda e: errors.append(e.stack))
  p.set_content((web.parents[1]/'TexelDolphin-Preview.html').read_text(),wait_until='networkidle')
  p.locator('.filmstrip img').first.wait_for()
+ assert p.locator('header .brand').inner_text()=='TexelDolphin'
+ assert 'TexelDolphin.exe' in p.locator('.export').inner_text()
  assert p.locator('.export select').nth(1).input_value()=='glb'
  with p.expect_download() as ev:
   p.locator('.export-action button').click()

@@ -4,6 +4,10 @@
 
 The selected visual reference is [docs/target.png](docs/target.png). The final implementation capture is [docs/compare.png](docs/compare.png). Both use a 1487 × 1058 pixel frame. The implementation uses a 1487 × 1058 CSS viewport at device scale factor 1 in headless Chromium. The common state shows LOD 0 on the left and LOD 2 on the right, linked cameras, wireframe on the right and a 256 px, two-level export. The reference title uses an FBX example. The editor opens its generated GLB sample.
 
+## Application name
+
+The [approved header mockup](docs/name-mockup.png) preserves the lavender cube and places TexelDolphin before the menus. The [minimum window capture](docs/minimum.png) shows the full name and all header controls at 960 × 660. The [help panel](docs/help.png) and the portable preview also use the new name. The original design references and comparison images retain the earlier name.
+
 ## Findings and changes
 
 - P2, first pass. Radio coverage was about 78% of each viewport. The reference was closer to 88%. Tightened the fit, increased the yaw, adjusted the studio lights and added a view helper. The [full comparison](docs/comparison.png) shows the revised fit, visible side vents and unobstructed silhouettes. This comparison scales both images uniformly to the same width.

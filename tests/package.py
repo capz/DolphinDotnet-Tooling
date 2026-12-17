@@ -7,6 +7,7 @@ release=Path('release')
 with ZipFile(release/'TexelDolphin-Windows-x64.zip') as archive:
  files=set(archive.namelist())
  assert all(name.startswith('TexelDolphin/') for name in files)
+ assert '<title>TexelDolphin · Model editor</title>' in archive.read('TexelDolphin/web/index.html').decode()
  for exe in ['TexelDolphin.exe','DolphinDotNet.Assets.exe','coreclr.dll','hostfxr.dll','libSkiaSharp.dll','WebView2Loader.dll']:
   b=archive.read('TexelDolphin/'+exe)
   assert b[:2]==b'MZ'

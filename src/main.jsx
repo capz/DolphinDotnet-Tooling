@@ -24,13 +24,13 @@ function ExportPanel({asset,index,notify,busy,setBusy}){
       try{notify(await exportFiles(asset,ids,format,{limit:+limit,mips:+mips,approximate}))}
       catch(e){notify(e.message)}finally{setBusy('')}
     }else{
-      notify('DolphinDotNet compilation runs in Texel.exe on Windows. The browser preview can save GLB files.')
+      notify('DolphinDotNet compilation runs in TexelDolphin.exe on Windows. The browser preview can save GLB files.')
     }
   }
   return <aside className="export inspector">
     <div className="section">
       <h2>Export models</h2>
-      {window.texelDolphinPreview&&<p>Preview edition · Open Texel.exe to compile DolphinDotNet models.</p>}
+      {window.texelDolphinPreview&&<p>Preview edition · Open TexelDolphin.exe to compile DolphinDotNet models.</p>}
       <Dropdown label="Target" value={format} values={[[ 'dndmodel','DolphinDotNet'],['glb','glTF 2.0']]} set={chooseFormat}/>
       <Dropdown label="Format" value={format} values={[[ 'dndmodel','.dndmodel'],['glb','.glb']]} set={chooseFormat}/>
     </div>
@@ -125,7 +125,7 @@ function App(){
   return <main onDragOver={e=>{e.preventDefault();Drag(true)}} onDragLeave={e=>{if(!e.relatedTarget)Drag(false)}} onDrop={e=>{e.preventDefault();Drag(false);if(!busy)load([...e.dataTransfer.files])}} onPointerDown={()=>Menu('')}>
     <input hidden ref={file} type="file" multiple accept=".glb,.fbx,.png,.jpg,.jpeg,.webp,.bmp,.tga" onChange={e=>{if(e.target.files.length)load([...e.target.files]);e.target.value=''}}/>
     <header>
-      <div className="brand"><Cube weight="fill"/>Texel</div>
+      <div className="brand"><Cube weight="fill"/>TexelDolphin</div>
       <nav onPointerDown={e=>e.stopPropagation()}>
       {Object.entries(menus).map(([k,items])=><div key={k}>
         <button className={menu===k?'opened':''} onClick={()=>Menu(menu===k?'':k)}>{k}{k==='View'&&<CaretDown/>}</button>
@@ -168,7 +168,7 @@ function App(){
     </footer>
     {msg&&<button className="toast" onClick={()=>Msg('')}>{msg}<X/></button>}
     {dialog&&<div className="scrim" onClick={()=>Dialog('')}><section className="modal" onClick={e=>e.stopPropagation()}>
-      <h2>Working in Texel<button onClick={()=>Dialog('')}><X/></button></h2>
+      <h2>Working in TexelDolphin<button onClick={()=>Dialog('')}><X/></button></h2>
       <p>Drop a GLB with embedded images or an FBX with its texture files. The loader groups authored LODs and names such as Body_LOD0. Unnumbered parts stay visible at every level.</p>
       <p>Select the right-hand model to edit it in Texture or UV Editor. Click a mesh to target it. Drag on the atlas to change UVs, then check the seam in 3D. A resize keeps UV coordinates fixed. Padding extends island colors into empty texels.</p>
       <p>Ctrl+S downloads an embedded GLB copy with all levels. LOD Compare exports separate files. The Windows edition uses DolphinDotNet’s asset compiler. Verify memory use and materials in your game.</p>
