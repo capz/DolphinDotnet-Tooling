@@ -55,12 +55,24 @@ function ExportPanel({asset,index,notify,busy,setBusy}){
 }
 
 function App(){
-  const [asset,setAsset]=useState(),[tab,Tab]=useState(2),[menu,Menu]=useState(''),[msg,Msg]=useState(''),[busy,Busy]=useState('Opening sample…')
+  const [asset,setAsset]=useState(),[tab,setTab]=useState(2),[menu,Menu]=useState(''),[msg,Msg]=useState(''),[busy,Busy]=useState('Opening sample…')
   const [index,Index]=useState(2),[left,Left]=useState(0),[link,Link]=useState(true),[wa,Wa]=useState(false),[wb,Wb]=useState(true),[we,We]=useState(false)
   const [rev,Rev]=useState(0),[distance,Distance]=useState(2),[dialog,Dialog]=useState(''),[drag,Drag]=useState(false)
   const [drag3D,setDrag3D]=useState(false)
   const views=useRef({linked:true}).current,file=useRef(),timer=useRef(),history=useRef({past:[],future:[]}).current
-  const picker=()=>file.current.click()
+  const [brush,setBrush]=useState(null)
+  const [,refreshBrush]=React.useReducer(n=>n+1,0)
+  useEffect(()=>()=>brush?.dispose(),[brush])
+  function leaveBrush(){
+    if(brush?.dirty){
+      notify('Apply the blend or cancel the preview first.')
+      return false
+    }
+    if(brush)setBrush(null)
+    return true
+  }
+  const Tab=i=>{if(i!==tab&&leaveBrush())setTab(i)}
+  const picker=()=>{if(leaveBrush())file.current.click()}
   views.linked=link
   const update=()=>Rev(v=>v+1)
   function notify(s){clearTimeout(timer.current);Msg(s);timer.current=setTimeout(()=>Msg(''),7000)}
@@ -75,10 +87,12 @@ function App(){
     Distance(value)
   }
   function undo(){
+    if(brush)return brush.step(false)
     const command=history.past.pop()
     if(command){command.undo();history.future.push(command);update()}
   }
   function redo(){
+    if(brush)return brush.step(true)
     const command=history.future.pop()
     if(command){command.redo();history.past.push(command);update()}
   }
@@ -88,6 +102,7 @@ function App(){
     update()
   }
   async function load(files){
+    if(!leaveBrush())return
     if(asset&&history.past.length&&!window.confirm('Discard the current edits and open a different model?'))return
     Busy('Opening model…');Msg('')
     try{
@@ -102,16 +117,16 @@ function App(){
   useEffect(()=>{
     const key=e=>{
       if(e.key==='Escape'){Menu('');Dialog('');Msg('')}
-      if(e.defaultPrevented||!(e.ctrlKey||e.metaKey)||e.target.matches('input,select')||busy)return
+      if(e.defaultPrevented||!(e.ctrlKey||e.metaKey)||e.target.matches('input[type=number],input[type=text]')||busy)return
       const k=e.key.toLowerCase(),fn={o:picker,z:e.shiftKey?redo:undo,y:redo,s:save,e:()=>Tab(2)}[k]
       if(fn){e.preventDefault();fn()}
     }
-    const before=e=>{if(history.past.length){e.preventDefault();e.returnValue=true}}
+    const before=e=>{if(brush?.dirty||history.past.length){e.preventDefault();e.returnValue=true}}
     window.addEventListener('keydown',key);window.addEventListener('beforeunload',before)
     return ()=>{window.removeEventListener('keydown',key);window.removeEventListener('beforeunload',before)}
   })
   async function save(){
-    if(!asset)return
+    if(!asset||!leaveBrush())return
     Busy('Embedding textures…')
     try{saveBlob(await exportGlb(asset),asset.stem+'_edited.glb');notify('All detail levels saved in one GLB.')}
     catch(e){notify(e.message)}finally{Busy('')}
@@ -135,8 +150,8 @@ function App(){
       <button className="filename" title="Open a GLB or FBX file (Ctrl+O)" onClick={picker}><File/><span>{asset?.name||'Open model…'}{history.past.length?' *':''}</span></button>
       <div className="tools">
         <button onClick={picker} title="Open model"><FolderOpen/></button>
-        <button onClick={undo} title="Undo" disabled={!history.past.length}><ArrowArcLeft/></button>
-        <button onClick={redo} title="Redo" disabled={!history.future.length}><ArrowArcRight/></button>
+        <button onClick={undo} title="Undo" disabled={!(brush?.paint??history).past.length}><ArrowArcLeft/></button>
+        <button onClick={redo} title="Redo" disabled={!(brush?.paint??history).future.length}><ArrowArcRight/></button>
         {tab!==2&&<button className="export-shortcut" onClick={()=>Tab(2)}><DownloadSimple/>Export</button>}
       </div>
     </header>
@@ -158,12 +173,12 @@ function App(){
         </div>
       </div>
       <ExportPanel {...{asset,index,notify,busy}} setBusy={Busy}/>
-      </>:<Editor {...{asset,index,rev,record,notify,update:()=>views.edit?.render(),drag3D,setDrag3D}} editing={tab===1}>
-        <Viewport {...state} slot="edit" index={index} choose={Index} wire={we} setWire={We}/>
+      </>:<Editor {...{asset,index,rev,record,notify,update:()=>views.edit?.render(),drag3D,setDrag3D,brush,setBrush,refreshBrush,leaveBrush}} editing={tab===1}>
+        <Viewport {...state} slot="edit" index={index} choose={i=>{if(leaveBrush())Index(i)}} wire={we} setWire={We}/>
       </Editor>}
     </div>:<div className="empty"><button className="primary" onClick={picker}>Open GLB or FBX</button></div>}
     <footer><span><Circle weight="fill"/>Live preview</span>
-      {tab===1&&drag3D?<><span><MouseSimple/>Drag texture (LMB)</span><span><MouseSimple/>Orbit (Alt + LMB)</span></>:<span><MouseSimple/>Orbit (LMB)</span>}
+      {(brush||tab===1&&drag3D)?<><span><MouseSimple/>{brush?brush.label:'Drag texture'} (LMB)</span><span><MouseSimple/>Orbit (Alt + LMB)</span></>:<span><MouseSimple/>Orbit (LMB)</span>}
       <span><MouseSimple/>Zoom (Wheel)</span><span><MouseSimple/>Pan (RMB)</span>
       <button onClick={()=>Dialog('help')}>Controls &amp; formats</button>
     </footer>

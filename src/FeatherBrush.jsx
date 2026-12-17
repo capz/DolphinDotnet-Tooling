@@ -1,0 +1,253 @@
+import React,{useEffect,useState} from 'react'
+import * as T from 'three'
+import {FeatherMap,FeatherPaint} from './feather.js'
+import {mats} from './assets'
+
+function allowedFaces(mesh,texture) {
+  if(!Array.isArray(mesh.material))return ()=>true
+  const groups=mesh.geometry.groups.filter(g=>mesh.material[g.materialIndex]?.map===texture)
+  return i=>groups.some(g=>3*i>=g.start&&3*i<g.start+g.count)
+}
+
+export class FeatherSession {
+  constructor({mesh,texture,uv,t,asset,refresh,notify}) {
+    if(!uv||!texture?.image)throw Error('Choose a base-color texture with UVs.')
+    if(texture.matrixAutoUpdate)texture.updateMatrix()
+    if(!texture.matrix.equals(new T.Matrix3()))throw Error('Feather brush needs a map without a UV transform.')
+    const {width:w,height:h}=texture.image
+    if(w*h>16777216)throw Error('Feather brush supports textures up to 16 megapixels.')
+    this.mesh=mesh
+    this.texture=texture
+    this.users=asset.meshes.filter(m=>mats(m).some(a=>a.map===texture))
+    this.shared=false
+    this.refresh=refresh
+    this.notify=notify
+    const map=new FeatherMap(t,uv,texture.flipY,w,h,allowedFaces(mesh,texture))
+    this.canvas=document.createElement('canvas')
+    this.canvas.width=w
+    this.canvas.height=h
+    this.ctx=this.canvas.getContext('2d',{willReadFrequently:true})
+    this.ctx.drawImage(texture.image,0,0)
+    this.image=this.ctx.getImageData(0,0,w,h)
+    this.paint=new FeatherPaint(map,this.image.data.slice(),this.image.data)
+    this.preview=texture.clone()
+    this.preview.source=new T.Source(this.canvas)
+    this.preview.needsUpdate=true
+    this.materials=new Map()
+    this.picking=0
+    this.original=false
+    this.version=0
+  }
+
+  get dirty(){return this.paint.dirty}
+  get label(){return this.picking===0?'Pick A':this.picking===1?'Pick B':'Feather'}
+  get visibleTexture(){return this.original?this.texture:this.preview}
+
+  // Only replace materials on the viewport clone. Document textures stay
+  // untouched until Apply, even when several meshes share the same source.
+  display(model) {
+    if(this.original)return
+    const apply=m=>{
+      if(m.map!==this.texture)return m
+      if(!this.materials.has(m)){
+        const preview=m.clone()
+        preview.map=this.preview
+        this.materials.set(m,preview)
+      }
+      return this.materials.get(m)
+    }
+    model.traverseVisible(o=>{
+      if(o.isMesh&&(this.shared||o.geometry===this.mesh.geometry))
+        o.material=Array.isArray(o.material)?o.material.map(apply):apply(o.material)
+    })
+  }
+  dispose(){
+    cancelAnimationFrame(this.frame)
+    this.preview.dispose()
+    for(const m of this.materials.values())m.dispose()
+  }
+  flush(){
+    this.ctx.putImageData(this.image,0,0)
+    this.preview.needsUpdate=true
+    this.version++
+    this.refresh()
+  }
+  schedule(pixels=false) {
+    this.pending ||= pixels
+    if(this.frame)return
+    this.frame=requestAnimationFrame(()=>{
+      this.frame=null
+      if(this.pending)this.flush()
+      else this.refresh()
+      this.pending=false
+    })
+  }
+  step(redo){
+    if(this.paint.active)return
+    this.paint.step(redo)
+    this.original=false
+    this.flush()
+  }
+  configure(key,value){
+    this.paint[key]=value
+    if(this.cursor&&this.picking===null)this.centers=this.paint.footprint(this.cursor)
+    if(this.dirty){
+      this.paint.replay()
+      this.flush()
+    }else this.refresh()
+  }
+
+  point(hit) {
+    if(!hit||hit.object.geometry!==this.mesh.geometry)return null
+    const {face,barycoord:q,faceIndex}=hit
+    const {points,faces}=this.paint.map
+    if(faces[faceIndex]<=0)return null
+    const a=points[face.a],b=points[face.b],c=points[face.c]
+    const uvArea=Math.abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))
+    if(!uvArea)return null
+    return {x:q.x*a.x+q.y*b.x+q.z*c.x,y:q.x*a.y+q.y*b.y+q.z*c.y,
+      label:faces[faceIndex],world:hit.point,uvArea,face,object:hit.object}
+  }
+  hover(hit){
+    const p=this.original?null:this.point(hit)
+    this.cursor=p
+    this.centers=this.picking===null?this.paint.footprint(p):null
+    this.schedule()
+  }
+
+  begin(hit) {
+    const paint=this.paint
+    this.hover(hit)
+    if(this.original){this.notify('Turn off Show original to continue painting.');return}
+    if(!this.cursor){this.notify('Pick a face on the selected mesh and base-color map.');return}
+    if(this.picking!==null){
+      try{
+        paint.pick(this.picking,this.cursor)
+        this.picking=!paint.samples[0]?0:!paint.samples[1]?1:null
+        this.hover(hit)
+      }catch(error){this.notify(error.message)}
+      return
+    }
+    if(!this.centers){
+      this.notify(paint.continuous?'Brush inside the selected island.':'Start the stroke within the brush radius of the shared edge.')
+      return
+    }
+    paint.begin()
+    paint.add(this.centers)
+    this.schedule(true)
+    return {
+      move:(_,next)=>{
+        this.hover(next)
+        paint.add(this.centers)
+        this.schedule(true)
+      },
+      finish:cancel=>{
+        const changed=paint.finish(cancel)
+        if(!cancel&&!changed)this.notify('No change here. Brush over the sampled colors near the join.')
+        this.schedule(true)
+      }
+    }
+  }
+}
+
+function Setting({brush,name,title,min,max}) {
+  const value=brush.paint[name]
+  const [draft,setDraft]=useState(null)
+  const set=n=>{if(Number.isInteger(n)&&n>=min&&n<=max)brush.configure(name,n)}
+  return <>
+    <label className="row">{title}<input type="number" min={min} max={max} value={draft??value}
+      onChange={e=>{setDraft(e.target.value);set(e.target.valueAsNumber)}}
+      onBlur={()=>setDraft(null)} onKeyDown={e=>{if(e.key==='Enter')e.target.blur()}}/></label>
+    <input type="range" min={min} max={max} value={value} aria-label={title} onChange={e=>set(+e.target.value)}/>
+  </>
+}
+
+export function FeatherTools({brush,apply,cancel,Switch}) {
+  const {paint,picking}=brush
+  const hint=picking===0?'Pick a patch of paint on the model.':picking===1?'Pick the other side of the join on the model.':
+    brush.original?'Showing the original. Turn off to continue painting.':
+    brush.dirty?'Previewing the blend. Check the join before applying.':
+    paint.continuous?'Brush along the color transition on the model.':'Brush along the shared edge on the model.'
+  return <>
+    <div className="section">
+      <h3>Regions</h3>
+      <div className="feather-picks">
+        {paint.samples.map((p,i)=><button key={i} className={picking===i?'next':''}
+          aria-pressed={picking===i} onClick={()=>{
+            if(brush.dirty)return brush.notify('Undo the preview strokes or apply the blend before picking new regions.')
+            brush.picking=i
+            brush.centers=null
+            brush.refresh()
+          }}>
+          {p&&<i style={{background:'rgb('+p.rgb.join(',')+')'}}/>}
+          {(p&&picking!==i?'Region ':'Pick ')+(i?'B':'A')}
+        </button>)}
+      </div>
+      <p role="status">{hint}</p>
+    </div>
+    <div className="section feather-controls">
+      <h3>Feather brush</h3>
+      <Setting brush={brush} title="Radius (px)" name="radius" min={2} max={128}/>
+      <Setting brush={brush} title="Strength (%)" name="strength" min={1} max={100}/>
+      <label className="row">Blend<select value={paint.mode} onChange={e=>brush.configure('mode',e.target.value)}>
+        <option value="both">Both sides</option>
+        <option value="toB">Match A to B</option>
+        <option value="toA">Match B to A</option>
+      </select></label>
+    </div>
+    <div className="section feather-actions">
+      {brush.users.length>1&&<Switch value={brush.shared} set={value=>{brush.shared=value;brush.refresh()}}>All {brush.users.length} linked meshes</Switch>}
+      <Switch disabled={!brush.dirty} value={brush.original} set={value=>{
+        brush.original=value
+        brush.hover(null)
+        brush.refresh()
+      }}>Show original</Switch>
+      <button className="primary" disabled={!brush.dirty||!paint.changed||brush.original} onClick={apply}>Apply blend</button>
+      <button className="wide" onClick={cancel}>Cancel</button>
+    </div>
+  </>
+}
+
+function markers(brush,position) {
+  if(brush.original||(!brush.cursor&&brush.picking===null))return null
+  return brush.paint.samples.map((p,i)=>p&&<div key={i} aria-hidden="true"
+    className={'feather-pin '+(i?'b':'a')} style={position(p)}>{i?'B':'A'}</div>)
+}
+
+export function AtlasBrush({brush,ox,oy,factor}) {
+  const position=p=>({left:ox+p.x*factor,top:oy+p.y*factor})
+  const size=2*factor*brush.paint.radius
+  return <>
+    {markers(brush,position)}
+    {brush.centers?.map((p,i)=><div key={i} className="feather-ring" style={{
+      ...position(p),width:size,height:size,clipPath:p.angle!=null?'inset(49% 0 0 0)':undefined,
+      transform:'translate(-50%,-50%) rotate('+(p.angle||0)+'rad)'
+    }}/>)}
+  </>
+}
+
+export function ModelBrush({brush,view}) {
+  const [,redraw]=useState(0)
+  useEffect(()=>{
+    const update=()=>redraw(i=>i+1)
+    view.controls.addEventListener('change',update)
+    return ()=>view.controls.removeEventListener('change',update)
+  },[view])
+  const el=view.renderer.domElement
+  function screen(world) {
+    const p=world.clone().project(view.camera)
+    return {left:(p.x+1)*el.clientWidth/2,top:(1-p.y)*el.clientHeight/2,
+      display:p.z<-1||p.z>1?'none':undefined}
+  }
+  const p=brush.cursor
+  let size
+  if(p&&brush.centers){
+    const [a,b,c]=['a','b','c'].map(k=>screen(p.object.getVertexPosition(p.face[k],new T.Vector3()).applyMatrix4(p.object.matrixWorld)))
+    const area=Math.abs((b.left-a.left)*(c.top-a.top)-(b.top-a.top)*(c.left-a.left))
+    size=2*brush.paint.radius*Math.sqrt(area/p.uvArea)
+  }
+  return <>
+    {markers(brush,p=>screen(p.world))}
+    {size>0&&<div className="feather-ring" style={{...screen(p.world),width:size,height:size}}/>}
+  </>
+}

@@ -3,11 +3,11 @@ import {attrName, topology} from './uv.js'
 // Compare encoded 8-bit RGB to preserve deliberate breaks in the original.
 // Mix in linear light so a bright and dark sample don't leave a dark line.
 const sourceLimit = 32, resizedLimit = 64
-const linear = Array.from({length:256}, (_,i) => {
+export const linear = Array.from({length:256}, (_,i) => {
   const x = i / 255
   return Math.round(65535 * (x <= .04045 ? x/12.92 : ((x+.055)/1.055)**2.4))
 })
-function srgb(value) {
+export function srgb(value) {
   const x = value / 65535
   return Math.round(255 * (x <= .0031308 ? 12.92*x : 1.055*x**(1/2.4)-.055))
 }
