@@ -5,6 +5,7 @@ import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {zipSync} from 'fflate'
 import {makeDemo} from './demo'
+import {exportBatch} from './exportBatch.js'
 
 export const slots={map:'Base color',normalMap:'Normal',roughnessMap:'Roughness',metalnessMap:'Metallic',aoMap:'Occlusion',emissiveMap:'Emission',alphaMap:'Alpha'}
 export const bridge=window.chrome?.webview
@@ -165,24 +166,31 @@ function toBase64(bytes){
 export function outputNames(asset,ids,format){
   return ids.map(i=>asset.stem+(asset.variants.length>1?'_LOD'+asset.variants[i].id:'_edited')+'.'+format)
 }
-export async function exportFiles(asset,ids,format,options){
-  const names=outputNames(asset,ids,format),game=format==='dndmodel'
-  if(game&&!bridge)throw Error('Open TexelDolphin.exe on Windows to compile .dndmodel files. The browser preview can export embedded GLBs.')
-  const files={}
-  for(const [i,id] of ids.entries()){
-    const data=await exportGlb(asset,id,game,game?Infinity:options.limit||Infinity,options.approximate)
-    files[names[i]]=game?toBase64(data):data
-  }
-  if(game)return new Promise((resolve,reject)=>{
+function desktopRequest(request){
+  return new Promise((resolve,reject)=>{
     const done=({data})=>{
       bridge.removeEventListener('message',done)
       if(data.error)reject(Error(data.error))
-      else resolve(data.message)
+      else resolve(data)
     }
     bridge.addEventListener('message',done)
-    bridge.postMessage({files,limit:options.limit,mips:options.mips,approximate:options.approximate})
+    try{bridge.postMessage(request)}
+    catch(e){bridge.removeEventListener('message',done);reject(e)}
   })
-  if(names.length===1)saveBlob(files[names[0]],names[0])
-  else saveBlob(zipSync(files,{level:1}),asset.stem+'_LODs.zip')
-  return 'GLB export prepared'
+}
+export const openExportFolder=()=>desktopRequest('openExportFolder')
+
+export async function exportFiles(asset,ids,format,options){
+  const names=outputNames(asset,ids,format),game=format==='dndmodel'
+  if(game&&!bridge)throw Error('Open TexelDolphin.exe on Windows to compile .dndmodel files. The browser preview can export embedded GLBs.')
+  const levels=names.map((name,i)=>({name,label:asset.variants[ids[i]].label}))
+  return exportBatch(levels,async i=>{
+    const data=await exportGlb(asset,ids[i],game,game?Infinity:options.limit||Infinity,options.approximate)
+    return game?toBase64(data):data
+  },(files,preparationErrors)=>{
+    if(game)return desktopRequest({files,preparationErrors,...options})
+    const download=names.length===1?names[0]:asset.stem+'_LODs.zip'
+    saveBlob(names.length===1?files[names[0]]:zipSync(files,{level:1}),download)
+    return {download,saved:Object.keys(files)}
+  })
 }

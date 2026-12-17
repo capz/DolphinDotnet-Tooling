@@ -1,65 +1,112 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-// Keep conversion out of the UI process and publish only complete sets.
-internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int mips,bool approximate)
+internal sealed record ExportResult(string? folder,List<string> saved,Dictionary<string,string> failed,
+    bool warning,string? reportError=null);
+
+// Each level is independent. A folder becomes visible under its final name
+// only after every level has been attempted and its outcome recorded.
+internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int mips,bool approximate,
+    Dictionary<string,string>? preparationErrors=null)
 {
-    internal string Compile(string destination)
+    internal ExportResult Compile(string destination)
     {
-        if(files.Count is <1 or >128)throw new InvalidDataException("Select between one and 128 variants.");
-        var temp=Directory.CreateTempSubdirectory("texeldolphin-");
+        var failed=new Dictionary<string,string>(preparationErrors??new());
+        if(files.Count+failed.Count is <1 or >128 || files.Keys.Any(failed.ContainsKey))
+            throw new InvalidDataException("Select between one and 128 distinct variants.");
+        var saved=new List<string>();
+        var report=new List<string>{
+            $"TexelDolphin / DolphinDotNet    max {limit} px    mips {mips} (0 = full chain)    diffuse approximation {approximate}",
+            "Memory estimate excludes model metadata, instance and skin buffers. The default model budget is 8 MiB.",
+            "Select the desired LOD in game code. Each file is a separate model."
+        };
+        bool warning=false;
         string stage=Path.Combine(destination,".texeldolphin-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
-        var report=new List<string>();
-        var warning=false;
         try
         {
             foreach(var (name,model) in files)
             {
-                if(!Regex.IsMatch(name,@"\A[A-Za-z0-9_-]+\.dndmodel\z"))
-                    throw new InvalidDataException("Invalid output name.");
-                CheckEmbedded(model);
-                string input=Path.Combine(temp.FullName,"input.glb"),output=Path.Combine(temp.FullName,"output.dndmodel");
-                File.WriteAllBytes(input,model);
-                var info=new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"DolphinDotNet.Assets"+(OperatingSystem.IsWindows()?".exe":"")))
+                try
                 {
-                    UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,
-                    ArgumentList={"model",input,output,"--texture-limit",limit.ToString(),"--mip-levels",mips.ToString()}
-                };
-                if(approximate) info.ArgumentList.Add("--allow-material-approximation");
-                using var process=Process.Start(info) ?? throw new IOException("Cannot start the asset compiler.");
-                var errors=process.StandardError.ReadToEndAsync();
-                if(!process.WaitForExit(120000)){process.Kill(true);throw new TimeoutException("Compilation timed out.");}
-                string log=errors.GetAwaiter().GetResult().Trim();
-                if(process.ExitCode!=0) throw new InvalidDataException(name+" — "+log);
-                byte[] package=File.ReadAllBytes(output);
-                int Word(int i)=>BinaryPrimitives.ReadInt32BigEndian(package.AsSpan(i,4));
-                if(Word(0)!=0x444e444d||Word(8)!=package.Length||Word(12)!=6)throw new InvalidDataException("Invalid DolphinDotNet model header.");
-                int section=Word(68),n=Word(section),pos=section+4;
-                long budget=package.Length;
-                for(int i=0;i<n;i++){
-                    int bytes=Word(pos+24);budget+=bytes;pos+=28+bytes;
+                    if(!Regex.IsMatch(name,@"\A[A-Za-z0-9_-]+\.dndmodel\z"))
+                        throw new InvalidDataException("Invalid output name.");
+                    var (package,budget,log)=CompileLevel(model);
+                    WriteComplete(stage,name,package);
+                    saved.Add(name);
+                    warning |= budget>=8*1024*1024;
+                    report.Add($"Saved   {name}   {package.Length:N0} bytes   package plus texture payload {budget:N0} bytes\n{log}");
                 }
-                warning |= budget>=8*1024*1024;
-                report.Add($"{name}   {package.Length:N0} bytes   package plus texture payload {budget:N0} bytes\n{log}");
-                File.WriteAllBytes(Path.Combine(stage,name),package);
+                catch(Exception ex) when(ex is not OutOfMemoryException)
+                {
+                    failed[name]=ex.Message;
+                }
             }
-            File.WriteAllLines(Path.Combine(stage,"Export.txt"), new[]{
-                $"TexelDolphin / DolphinDotNet    max {limit} px    mips {mips} (0 = full chain)    diffuse approximation {approximate}",
-                "Memory estimate excludes model metadata, instance and skin buffers. The default model budget is 8 MiB.",
-                "Select the desired LOD in game code. Each file is a separate model."
-            }.Concat(report));
-            var folder="TexelDolphin-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..4];
-            Directory.Move(stage,Path.Combine(destination,folder));
-            return "Saved in "+folder+(warning?". Warning: estimated memory exceeds the default 8 MiB model budget.":". See Export.txt for sizes.");
+            if(saved.Count==0)return new(null,saved,failed,false);
+            report.AddRange(failed.Select(item=>$"Failed   {item.Key}   {item.Value}"));
+            string? reportError=null;
+            try{WriteComplete(stage,"Export.txt",Encoding.UTF8.GetBytes(string.Join(Environment.NewLine,report)+Environment.NewLine));}
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){reportError=ex.Message;}
+            var folder=Path.Combine(destination,"TexelDolphin-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..4]);
+            Directory.Move(stage,folder);
+            return new(folder,saved,failed,warning,reportError);
         }
         finally
         {
-            temp.Delete(true);
             if(Directory.Exists(stage))Directory.Delete(stage,true);
         }
+    }
+
+    static void WriteComplete(string stage,string name,byte[] data)
+    {
+        var partial=Path.Combine(stage,Guid.NewGuid().ToString("N")+".tmp");
+        try
+        {
+            File.WriteAllBytes(partial,data);
+            File.Move(partial,Path.Combine(stage,name));
+        }
+        finally{File.Delete(partial);}
+    }
+
+    (byte[] package,long budget,string log) CompileLevel(byte[] model)
+    {
+        CheckEmbedded(model);
+        // Keep compiler output isolated even when a previous process failed.
+        var temp=Directory.CreateTempSubdirectory("texeldolphin-");
+        try
+        {
+            string input=Path.Combine(temp.FullName,"input.glb"),output=Path.Combine(temp.FullName,"output.dndmodel");
+            File.WriteAllBytes(input,model);
+            var info=new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"DolphinDotNet.Assets"+(OperatingSystem.IsWindows()?".exe":"")))
+            {
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,
+                ArgumentList={"model",input,output,"--texture-limit",limit.ToString(),"--mip-levels",mips.ToString()}
+            };
+            if(approximate) info.ArgumentList.Add("--allow-material-approximation");
+            using var process=Process.Start(info) ?? throw new IOException("Cannot start the asset compiler.");
+            var errors=process.StandardError.ReadToEndAsync();
+            if(!process.WaitForExit(120000))
+            {
+                process.Kill(true);
+                process.WaitForExit();
+                throw new TimeoutException("Compilation timed out.");
+            }
+            string log=errors.GetAwaiter().GetResult().Trim();
+            if(process.ExitCode!=0) throw new InvalidDataException(log.Length>0?log:$"Compiler exited with code {process.ExitCode}.");
+            byte[] package=File.ReadAllBytes(output);
+            int Word(int i)=>BinaryPrimitives.ReadInt32BigEndian(package.AsSpan(i,4));
+            if(Word(0)!=0x444e444d||Word(8)!=package.Length||Word(12)!=6)throw new InvalidDataException("Invalid DolphinDotNet model header.");
+            int section=Word(68),n=Word(section),pos=section+4;
+            long budget=package.Length;
+            for(int i=0;i<n;i++){
+                int bytes=Word(pos+24);budget+=bytes;pos+=28+bytes;
+            }
+            return (package,budget,log);
+        }
+        finally{temp.Delete(true);}
     }
 
     static void CheckEmbedded(byte[] data)

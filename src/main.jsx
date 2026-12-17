@@ -8,10 +8,12 @@ import {Viewport,Filmstrip} from './Viewport'
 import {Editor,Dropdown,Switch} from './Editor'
 import {Optimizer,newDraft} from './Optimizer'
 import {saveProject,openProject} from './projects'
+import {ExportResults} from './ExportResults'
 
 const tabs=['Texture','UV Editor','Optimize','LOD Compare']
 const options=values=>values.map(v=>[v,v])
 function ExportPanel({asset,index,notify,busy,setBusy}){
+  const [result,setResult]=useState(null)
   const [format,Format]=useState(window.texelDolphinPreview?'glb':'dndmodel'),[limit,Limit]=useState(window.texelDolphinPreview?0:256),[mips,Mips]=useState(2),[all,All]=useState(true),[approximate,Approximate]=useState(false)
   const ids=all?asset.variants.map((_,i)=>i):[index]
   const names=outputNames(asset,ids,format),game=format==='dndmodel'
@@ -23,7 +25,12 @@ function ExportPanel({asset,index,notify,busy,setBusy}){
   async function run(){
     if(!game||bridge){
       setBusy('Preparing '+count+'…')
-      try{notify(await exportFiles(asset,ids,format,{limit:+limit,mips:+mips,approximate}))}
+      try{
+        const outcome=await exportFiles(asset,ids,format,{limit:+limit,mips:+mips,approximate})
+        if(outcome.message)notify(outcome.message)
+        else if(outcome.download&&outcome.rows.every(row=>!row.error))notify('GLB export prepared')
+        else setResult(outcome)
+      }
       catch(e){notify(e.message)}finally{setBusy('')}
     }else{
       notify('DolphinDotNet compilation runs in TexelDolphin.exe on Windows. The browser preview can save GLB files.')
@@ -53,6 +60,7 @@ function ExportPanel({asset,index,notify,busy,setBusy}){
       <div className="ready">{blocked?<><WarningCircle/>Review materials</>:<><CheckCircle weight="fill"/>{count} ready</>}</div>
       <button className="primary" onClick={run} disabled={busy||blocked}><DownloadSimple/>Export {count}</button>
     </div>
+    {result&&<ExportResults result={result} close={()=>setResult(null)}/>}
   </aside>
 }
 
@@ -152,6 +160,10 @@ function App(){
   useEffect(()=>{load()},[])
   useEffect(()=>{
     const key=e=>{
+      if(document.querySelector('dialog[open]')){
+        if((e.ctrlKey||e.metaKey)&&['o','s','e'].includes(e.key.toLowerCase()))e.preventDefault()
+        return
+      }
       if(e.key==='Escape'){Menu('');Dialog('');Msg('')}
       if(e.defaultPrevented||!(e.ctrlKey||e.metaKey)||e.target.matches('input[type=number],input[type=text]')||busy)return
       const k=e.key.toLowerCase(),fn={o:picker,z:e.shiftKey?redo:undo,y:redo,s:e.shiftKey?saveProgress:save,e:()=>Tab(3)}[k]
