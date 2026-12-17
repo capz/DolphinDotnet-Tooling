@@ -1,0 +1,95 @@
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using System.Text.Json;
+
+internal static class Program
+{
+    [STAThread]
+    static void Main()
+    {
+        ApplicationConfiguration.Initialize();
+        Application.Run(new EditorWindow());
+    }
+}
+
+internal sealed class EditorWindow : Form
+{
+    const string EditorOrigin = "https://texel.local";
+    readonly WebView2 web = new() { Dock = DockStyle.Fill };
+    bool writing;
+
+    public EditorWindow()
+    {
+        Text = "Texel";
+        MinimumSize = new Size(960, 660);
+        Size = new Size(1440, 960);
+        StartPosition = FormStartPosition.CenterScreen;
+        WindowState = FormWindowState.Maximized;
+        BackColor = Color.FromArgb(32,32,41);
+        Controls.Add(web);
+        Shown += Start;
+        FormClosing += (_, e) => { if(writing) e.Cancel=true; };
+    }
+
+    async void Start(object? sender, EventArgs e)
+    {
+        try
+        {
+            string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Texel","Browser");
+            var env = await CoreWebView2Environment.CreateAsync(userDataFolder:profile);
+            await web.EnsureCoreWebView2Async(env);
+            var browser = web.CoreWebView2;
+            browser.SetVirtualHostNameToFolderMapping("texel.local", Path.Combine(AppContext.BaseDirectory, "web"), CoreWebView2HostResourceAccessKind.DenyCors);
+            browser.Settings.AreDefaultContextMenusEnabled=false;
+            browser.Settings.IsStatusBarEnabled=false;
+            browser.NavigationStarting += (_,n) => n.Cancel = !n.Uri.StartsWith(EditorOrigin+"/", StringComparison.Ordinal);
+            browser.NewWindowRequested += (_,n) => n.Handled=true;
+            browser.WebMessageReceived += Export;
+            browser.DownloadStarting += (_,d) => {
+                // WebView2 serializes callbacks. Leave its event stack before
+                // starting the modal Save As message loop.
+                var deferral = d.GetDeferral();
+                BeginInvoke(() =>
+                {
+                    using (deferral)
+                    {
+                        using var dialog = new SaveFileDialog { FileName=Path.GetFileName(d.ResultFilePath), OverwritePrompt=true };
+                        if(dialog.ShowDialog(this)!=DialogResult.OK){d.Cancel=true;return;}
+                        d.ResultFilePath=dialog.FileName;
+                        d.Handled=true;
+                    }
+                });
+            };
+            browser.Navigate(EditorOrigin+"/index.html");
+        }
+        catch(Exception ex)
+        {
+            MessageBox.Show("Could not start Texel. Install the Microsoft Edge WebView2 Runtime and keep the extracted files together.\n\n"+ex.Message,Text);
+            Close();
+        }
+    }
+
+    // Leave the WebView callback before opening a native modal dialog.
+    void Export(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if(writing || e.Source!=EditorOrigin+"/index.html") return;
+        string json=e.WebMessageAsJson;
+        writing=true;
+        BeginInvoke(async () => {
+            try
+            {
+                var job=JsonSerializer.Deserialize<ExportJob>(json) ?? throw new InvalidDataException("Invalid export.");
+                using var dialog=new FolderBrowserDialog{Description="Choose a destination for the new model folder",UseDescriptionForTitle=true};
+                string message="Export cancelled";
+                if(dialog.ShowDialog(this)==DialogResult.OK)
+                    message=await Task.Run(()=>job.Compile(dialog.SelectedPath));
+                web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new{message}));
+            }
+            catch(Exception ex)
+            {
+                web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new{error=ex.Message}));
+            }
+            finally{writing=false;}
+        });
+    }
+}

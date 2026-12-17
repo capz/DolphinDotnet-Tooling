@@ -1,0 +1,8 @@
+node_modules/
+dist/
+windows/obj/
+windows/bin/
+release/
+*.zip
+tests/bridge/obj/
+tests/bridge/bin/

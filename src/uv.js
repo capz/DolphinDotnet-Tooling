@@ -1,0 +1,142 @@
+export const attrName=channel=>channel?'uv'+channel:'uv'
+export function topology(geo,uv){
+  const pos=geo.attributes.position,ix=geo.index
+  const pkeys=[],keys=[],peers=new Map(),edges=new Map()
+  const faces=[],parent=[]
+  function root(i){
+    while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i]}
+    return i
+  }
+  for(let i=0;i<pos.count;i++){
+    const p=[pos.getX(i),pos.getY(i),pos.getZ(i)].join(',')
+    const key=p+'/'+uv.getX(i)+','+uv.getY(i)
+    pkeys.push(p);keys.push(key)
+    if(!peers.has(key))peers.set(key,[])
+    peers.get(key).push(i)
+  }
+  for(let i=0;i<(ix||pos).count;i+=3){
+    const tri=[i,i+1,i+2].map(j=>ix?ix.getX(j):j)
+    const fi=faces.length
+    faces.push(tri);parent.push(fi)
+    tri.forEach((v,j)=>{
+      const w=tri[(j+1)%3]
+      const key=[pkeys[v],pkeys[w]].sort().join('|')
+      const matches=edges.get(key)||[]
+      for(const match of matches){
+        const {a,b}=match
+        if((keys[a]===keys[v]&&keys[b]===keys[w])||(keys[b]===keys[v]&&keys[a]===keys[w]))parent[root(fi)]=root(match.fi)
+      }
+      matches.push({a:v,b:w,fi});edges.set(key,matches)
+    })
+  }
+  const groups=new Map()
+  faces.forEach((tri,i)=>{
+    const island=root(i)
+    if(!groups.has(island))groups.set(island,new Set())
+    tri.forEach(j=>groups.get(island).add(j))
+  })
+  function twin([a,b]){
+    if(a===undefined||b===undefined)return null
+    const pair=edges.get([pkeys[a],pkeys[b]].sort().join('|'))
+    if(pair?.length!==2)return null
+    for(const m of pair){
+      const ids=pkeys[m.a]===pkeys[a]?[m.a,m.b]:[m.b,m.a]
+      if(keys[ids[0]]!==keys[a]||keys[ids[1]]!==keys[b])return ids
+    }
+    return null
+  }
+  return {faces,groups,peers:i=>peers.get(keys[i]),island:i=>groups.get(root(i)),twin}
+}
+export function hitTest(t,uv,x,y,mode,radius){
+  let nearest=radius*radius,result
+  for(let i=t.faces.length-1;i>=0;i--){
+    const f=t.faces[i]
+    let pos=false,neg=false
+    for(let k=0;k<3;k++){
+      const a=f[k],b=f[(k+1)%3]
+      const dx=uv.getX(b)-uv.getX(a),dy=uv.getY(b)-uv.getY(a)
+      const u=x-uv.getX(a),v=y-uv.getY(a)
+      if(mode==='Island'){
+        if(dx*v-dy*u>0)pos=true
+        if(dx*v-dy*u<0)neg=true
+      }else{
+        const frac=mode==='Vertex'?0:Math.min(1,Math.max(0,(u*dx+v*dy)/(dx*dx+dy*dy||1)))
+        const dist=(u-frac*dx)**2+(v-frac*dy)**2
+        if(dist<nearest){
+          nearest=dist
+          result={ids:new Set(mode==='Vertex'?t.peers(a):[...t.peers(a),...t.peers(b)]),edge:mode==='Edge'?[a,b]:[]}
+        }
+      }
+    }
+    if(mode==='Island'&&pos!==neg)return {ids:t.island(i),edge:[]}
+  }
+  return result||{ids:new Set(),edge:[]}
+}
+export function transform(uv,start,ids,dx,dy,degrees=0,scale=1){
+  let cx=0,cy=0
+  for(const id of ids){cx+=start[2*id];cy+=start[2*id+1]}
+  cx/=ids.size;cy/=ids.size
+  const c=Math.cos(degrees*Math.PI/180)*scale,s=Math.sin(degrees*Math.PI/180)*scale
+  for(const id of ids){
+    const x=start[2*id]-cx,y=start[2*id+1]-cy
+    uv.setXY(id,cx+c*x-s*y+dx,cy+s*x+c*y+dy)
+  }
+  uv.needsUpdate=true
+}
+// Grow only into empty texels, one ring at a time. Never overwrite another island.
+export function dilate(rgba,mask,w,h,padding){
+  const work=new Uint32Array(w*h)
+  let n=0
+  for(let i=0;i<mask.length;i++){
+    if(mask[i]&&((i%w&&!mask[i-1])||(i%w<w-1&&!mask[i+1])||(i>=w&&!mask[i-w])||(i+w<mask.length&&!mask[i+w])))work[n++]=i
+  }
+  function fill(i,j){
+    if(mask[j])return
+    mask[j]=1
+    rgba[4*j]=rgba[4*i];rgba[4*j+1]=rgba[4*i+1];rgba[4*j+2]=rgba[4*i+2];rgba[4*j+3]=rgba[4*i+3]
+    work[n++]=j
+  }
+  let begin=0
+  for(let r=0;r<padding&&begin<n;r++){
+    const end=n
+    for(;begin<end;begin++){
+      const i=work[begin]
+      if(i%w)fill(i,i-1)
+      if(i%w<w-1)fill(i,i+1)
+      if(i>=w)fill(i,i-w)
+      if(i+w<mask.length)fill(i,i+w)
+    }
+  }
+}
+
+export function padTexture(ctx,meshes,texture,padding){
+  const {width:w,height:h}=ctx.canvas
+  const layer=document.createElement('canvas')
+  layer.width=w;layer.height=h
+  const mask=layer.getContext('2d',{willReadFrequently:true})
+  texture.updateMatrix()
+  if(!texture.matrix.equals(new texture.matrix.constructor()))throw Error('Padding requires a texture without a UV transform. Disable padding to keep the transform.')
+  for(const m of meshes){
+    const g=m.geometry,uv=g.attributes[attrName(texture.channel)]
+    if(!uv)throw Error('Cannot add padding without texture coordinates.')
+    const ix=g.index
+    mask.beginPath()
+    for(let i=0;i<(ix||uv).count;i+=3){
+      const a=ix?ix.getX(i):i,b=ix?ix.getX(i+1):i+1,c=ix?ix.getX(i+2):i+2
+      const x=j=>uv.getX(j)*w,y=j=>(texture.flipY?1-uv.getY(j):uv.getY(j))*h
+      const winding=(x(b)-x(a))*(y(c)-y(a))-(y(b)-y(a))*(x(c)-x(a))
+      if(Math.min(x(a),x(b),x(c),y(a),y(b),y(c))<-.01||Math.max(x(a),x(b),x(c))>w+.01||Math.max(y(a),y(b),y(c))>h+.01)throw Error('UVs tile outside the atlas. Disable padding to preserve repeating textures.')
+      mask.moveTo(x(a),y(a))
+      mask.lineTo(x(winding>0?b:c),y(winding>0?b:c))
+      mask.lineTo(x(winding>0?c:b),y(winding>0?c:b))
+      mask.closePath()
+    }
+    mask.fill()
+  }
+  const alpha=mask.getImageData(0,0,w,h).data
+  const occupied=new Uint8Array(w*h)
+  for(let i=0;i<w*h;i++)occupied[i]=alpha[4*i+3]
+  const pixels=ctx.getImageData(0,0,w,h)
+  dilate(pixels.data,occupied,w,h,padding)
+  ctx.putImageData(pixels,0,0)
+}
