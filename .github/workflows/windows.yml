@@ -4,6 +4,10 @@ on:
   pull_request:
     branches: [main]
   workflow_call:
+    outputs:
+      sdk_sha:
+        description: Exact DolphinDotNet revision compiled into the executable
+        value: ${{ jobs.package.outputs.sdk_sha }}
     inputs:
       version:
         type: string
@@ -22,12 +26,15 @@ jobs:
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      sdk_sha: ${{ steps.sdk.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - id: sdk
+        uses: actions/checkout@v4
         with:
           repository: capz/DolphinDotNet
           ref: 9dcc4b6d111b109860be294820d0b14b21b8eced
@@ -57,7 +64,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
-          path: release/files/
+          path: |
+            release/files/TexelDolphin-${{ env.VERSION }}-win-x64.exe
+            release/files/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
           compression-level: 0

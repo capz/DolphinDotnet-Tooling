@@ -1,7 +1,8 @@
-"""Bundle the runtime, corresponding sources and the optional, verified sample."""
+"""Bundle the Windows runtime and optional verified sample."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
-import subprocess,sys
+import sys
+from notices import compiler_notice
 sdk=Path(sys.argv[1]).resolve()
 release=Path('release')
 runtime=release/'TexelDolphin'
@@ -11,21 +12,13 @@ def paths(root):
  for f in sorted(root.rglob('*')):
   if f.is_file() and not set(f.parts).intersection({'obj','bin','__pycache__'}):
    yield f
-files=subprocess.check_output(['git','-C',str(sdk),'ls-files','--','tools/DolphinDotNet.Assets','tools/DolphinDotNet.Imaging','src/DolphinDotNet.Core','Directory.Build.props','eng/Package.props','LICENSE','README.md'],text=True).splitlines()
-def compiler(z,prefix):
- for f in files:z.write(sdk/f,prefix+'DolphinDotNet/'+f)
 with bundle('TexelDolphin-Windows-x64.zip') as z:
  for f in paths(runtime):
   if f.suffix not in {'.pdb','.xml'}:z.write(f,f.relative_to(release))
  z.write('README.md','TexelDolphin/README.txt')
  z.write('LICENSE','TexelDolphin/LICENSE.txt')
  z.write(release/'TexelDolphin-Design.pdf','TexelDolphin/TexelDolphin-Design.pdf')
- compiler(z,'TexelDolphin/CorrespondingSource/')
-with bundle('TexelDolphin-Source.zip') as z:
- for dir in ('docs','src','tools','windows','tests','public'):
-  for f in paths(Path(dir)):z.write(f,'TexelDolphin/'+str(f))
- for f in ['.gitignore','global.json','LICENSE','README.md','design-qa.md','index.html','package.json','package-lock.json','vite.config.js']:z.write(f,'TexelDolphin/'+f)
- compiler(z,'')
+ z.writestr('TexelDolphin/Notices/DolphinDotNet.txt',compiler_notice(sdk))
 if len(sys.argv)>3:
  inputs=Path(sys.argv[2])
  packages=Path(sys.argv[3])
@@ -45,7 +38,8 @@ using var instance = model.CreateInstance();
 
 All three compiled variants passed a native host-side load and instance test. Camera behavior, shading and performance on GameCube hardware remain unverified.
 ''')
-for f in sorted(release.glob('*.zip')):
+for f in [release/'TexelDolphin-Windows-x64.zip',release/'Field-Radio-Example.zip']:
+ if not f.is_file():continue
  with ZipFile(f) as z:
   assert z.testzip() is None
   print(f,len(z.namelist()),f.stat().st_size)

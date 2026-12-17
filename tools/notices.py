@@ -1,7 +1,16 @@
 """Collect redistribution notices for the packages selected by this build."""
 import json
+import subprocess
 from pathlib import Path
 from shutil import copyfile
+
+
+def compiler_notice(sdk):
+    revision = subprocess.check_output(
+        ['git', '-C', sdk, 'rev-parse', '--verify', 'HEAD'], text=True).strip()
+    return ('DolphinDotNet.Assets (GPL-2.0-only)\n'
+            'See DolphinDotNet-LICENSE.txt for the license.\n'
+            f'Corresponding source: https://github.com/capz/DolphinDotNet/archive/{revision}.zip\n')
 
 
 def collect(destination, compiler_assets):
