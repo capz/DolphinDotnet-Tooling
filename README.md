@@ -23,7 +23,23 @@ TexelDolphin is a Windows x64 editor for UV maps and embedded textures, with nat
 - **DolphinDotNet** creates a fresh directory containing a .dndmodel per selected level and Export.txt. Choose 256 px and two mip levels as a starting point for props. Check the report for the package and texture memory estimate. If the material uses unsupported PBR effects, inspect the effect of diffuse approximation in game before accepting it. It may discard normal and metallic shading. Compilation failures leave existing exports in place.
 - **glTF 2.0** writes embedded GLB. The export panel creates one GLB per LOD, zipped together for multiple levels. File → Save GLB copy keeps all variants in a single document at their edited sizes. Some viewers show these groups simultaneously. The editor does not write FBX.
 
-### Editing individual polygons and fixing color seams
+### Auto-fix seams in the UV Editor
+
+[Vertex](docs/uv-emission-vertex.png) · [Edge](docs/uv-emission-edge.png) · [Polygon](docs/uv-emission-polygon.png) · [Island](docs/uv-emission-island.png) · [Corrected seam](docs/uv-corrected.png)
+
+1. Select the mesh and material. Choose **Base color** or **Emission** under **Map** and leave **UV set** on **From map**.
+2. Select **Vertex**, **Edge**, **Polygon** or **Island**. Turn on **Auto-fix seams**. It starts off for each file.
+3. Drag the selection or use **Transform**. The 3D view previews the UV edit live. When you release the pointer or commit a value, TexelDolphin blends small color differences along affected split edges and reports how many pairs it corrected. **Ctrl+Z** reverses both changes together.
+
+**Only seeing Emission?** This means the editor loaded no Base color image for that material. The material may use a solid base color. If the FBX references external images, include them when opening the model. You can edit Emission directly. To supply a separate image, choose [**Texture → Map → Base color (empty) → Add image**](docs/uv-add-base.png) and select a PNG, JPEG or WebP. This keeps the existing Emission image.
+
+The UV edit affects all maps that use those coordinates. Auto-fix changes pixels only in the selected color map and makes a local copy for the edited mesh, leaving linked meshes and LODs alone. The Feather brush and Smart seam correction during resize still use Base color.
+
+The editor pairs edges by their 3D endpoints on the same material. For vertices, edges and islands it checks split edges with at least one moved UV endpoint. For polygons it checks the boundary between selected and unselected faces. It blends in linear light and tapers the correction over 1/32 of the shorter texture dimension, with a radius of 4 to 24 pixels per side. It can extend the new edge colors up to two pixels into empty opaque gutters. Further adjustments of the same selection start from the original texture to avoid leaving color trails.
+
+Use one untransformed atlas up to 16 megapixels and UVs inside 0–1. Overlaps, transparent pixels, large color jumps and ambiguous edges are skipped. A count of zero means no eligible pairs needed correction. Auto-fix cannot realign misplaced artwork, repair shading normals or reconnect the UVs. To join UV edges use **Stitch edge**.
+
+### Editing individual polygons
 
 [One face selected](docs/polygon-selected.png) · [Two faces with Auto-fix enabled](docs/polygon-group.png) · [Compact window](docs/polygon-compact.png)
 
@@ -31,17 +47,11 @@ Choose **UV Editor → Polygon** and click a face on the model or the UV map. Th
 
 Drag the selection, use the transform handles or enter exact values. Selection alone leaves the file unchanged. When an edit needs independent UVs, the editor duplicates just the corners shared with unselected faces. The mesh shape and neighboring UVs stay fixed. This can increase vertex count and introduce a UV split.
 
-Turn on **Auto-fix seams** before editing to soften small color steps across that split. The switch starts off. The model previews UV changes live. After a drag ends or a value is committed, the editor reports how many boundary edge pairs it corrected. Ctrl+Z reverses the UV edit and the texture correction together. Correction makes a local texture for the edited mesh, leaving other meshes and LODs that share the source alone.
-
 | Same UV move with Auto-fix off | With Auto-fix on |
 | --- | --- |
 | [![Panel before border correction](docs/polygon-before.png)](docs/polygon-before.png) | [![Panel after border correction](docs/polygon-after.png)](docs/polygon-after.png) |
 
 On this 512 × 512 test panel, moving the right two triangles 16 pixels exposes a color step. Auto-fix reduces the largest RGB channel difference at the center from 24 to 0 out of 255. The deliberate stripe stays intact.
-
-The editor pairs edges by their 3D endpoints and checks only splits between selected and unselected faces on the same material. It blends in linear light and tapers the correction over 1/32 of the shorter texture dimension, with a radius of 4 to 24 pixels per side. It can extend the new edge colors up to two pixels into empty opaque gutters. Further adjustments of the same selection start from the original texture to avoid leaving color trails.
-
-Use the base-color map and its matching UV set, with one untransformed atlas up to 16 megapixels and UVs inside 0–1. Overlaps, transparent pixels, large color jumps, and ambiguous edges are skipped. Auto-fix cannot realign misplaced artwork, repair shading normals or reconnect the UVs. For local color control use the Feather brush. To join UV edges use Stitch edge.
 
 ### Feathering a color transition in 3D
 
@@ -114,6 +124,15 @@ The packaged application starts from `release/TexelDolphin/TexelDolphin.exe`. Th
 For the scripted checks, install Python Playwright, Pillow and Chromium. After publishing, run `python3 tests/seams.py` for the controlled resize comparison and `python3 tests/feather.py` for 3D painting, undo/redo, linked LODs, 2K textures and embedded GLB checks. Both scripts accept an optional screenshot directory as the first argument and an optional packaged web directory as the second. The [brush verification notes](docs/feather-brush.md) describe the optional FBX pass.
 
 Run `python3 tests/polygons.py` for face selection, boundary isolation, automatic blending, repeat edits and combined undo/redo. It accepts a screenshot directory, the packaged web directory and optionally the three-LOD Field_Radio.fbx fixture. The FBX pass writes `polygon-export.json` in the screenshot directory for the compiler bridge.
+
+Run `python3 tests/uvmaps.py` to check exported UVs, colors and undo in all four selection modes on both color maps. It also checks adding Base color to an Emission-only GLB. To include a three-LOD FBX and capture the compiler job in `emission-export.json`, run the following in Bash with Blender available.
+
+```sh
+out=$(mktemp -d)
+PYTHONPATH=tests python3 -c 'from panel import seam_panel; import sys; sys.stdout.buffer.write(seam_panel(levels=3))' > "$out/Emission_LODs.glb"
+blender -b --factory-startup --python tests/fixture.py -- "$out/Emission_LODs.glb" "$out/Emission_LODs.fbx"
+python3 tests/uvmaps.py "$out" release/TexelDolphin/web "$out/Emission_LODs.fbx"
+```
 
 tests/capture.py reads the loopback preview. Run `python3 tests/islands.py` to exercise the packaged controls and compare saved GLB positions and UVs. Supply a screenshot directory as the first argument to capture the editor at two window sizes. tests/flows.py takes a scratch directory followed by optional model paths and runs against the packaged web files, intercepting export messages. tests/fixture.py uses Blender in background mode to convert the resulting radio.glb to an embedded FBX. Build tests/bridge/check.csproj to the same output directory as a Linux build of DolphinDotNet.Assets to process the captured JSON jobs with the real compiler. tests/host.sh takes a full DolphinDotNet checkout and an absolute output executable path. Run that executable with a storage root containing an sd directory and one or more sd:/file.dndmodel arguments.
 

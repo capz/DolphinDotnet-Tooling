@@ -4,7 +4,7 @@ import {BufferGeometry,Float32BufferAttribute,InterleavedBuffer,InterleavedBuffe
   Uint16BufferAttribute,Texture} from 'three'
 import {topology,hitTest} from '../src/uv.js'
 import {polygonSelection,PolygonTransform,separateCorners} from '../src/polygon.js'
-import {blendBoundary,canFix} from '../src/polygonSeams.js'
+import {blendBoundary,canFix} from '../src/uvSeams.js'
 
 function panel({loose=false,flip=false,channel=0}={}) {
   const geo=new BufferGeometry()

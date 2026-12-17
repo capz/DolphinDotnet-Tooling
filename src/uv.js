@@ -219,6 +219,34 @@ export class IslandTransform {
   }
 }
 
+// A selection owns its clean texture and UV snapshot across repeated edits.
+// Capture the map slot too: two slots can reference the same image.
+export class UVTransform extends IslandTransform {
+  constructor(mesh,uv,selection,texture,slot='map') {
+    super(uv,selection.ids,texture?.image?.width||1024,texture?.image?.height||1024,texture?.flipY)
+    this.mesh=mesh
+    this.slot=slot
+    this.texture=texture
+    this.sourceTexture=texture
+    this.sourceMaterial=mesh.material
+  }
+  command(before,after) {
+    return {...super.command(before,after),basis:this}
+  }
+  // Vertex and edge operations can move individual points independently.
+  // Keep their exact coordinates instead of inferring a single group pose.
+  coordinateCommand(before) {
+    const uv=this.uv
+    const after=uv.array.slice()
+    const set=data=>{
+      uv.array.set(data)
+      uv.needsUpdate=true
+      this.version=uv.version
+    }
+    return {basis:this,undo:()=>set(before),redo:()=>set(after)}
+  }
+}
+
 export function rotateByPointer(startAngle, startX, startY, x, y) {
   const turn = Math.atan2(startX*y - startY*x, startX*x + startY*y)
   return startAngle + turn * 180 / Math.PI
