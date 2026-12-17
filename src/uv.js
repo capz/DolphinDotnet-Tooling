@@ -45,7 +45,21 @@ export function topology(geo,uv){
     }
     return null
   }
-  return {faces,groups,peers:i=>peers.get(keys[i]),island:i=>groups.get(root(i)),twin}
+  // Traverse each manifold split once, with both sides ordered from the
+  // same 3D endpoint. Keep the third vertex to locate the island interior.
+  function* seams(){
+    const third=({fi,a,b})=>faces[fi].find(i=>i!==a&&i!==b)
+    for(const pair of edges.values()){
+      if(pair.length!==2)continue
+      const [left,right]=pair
+      if(left.fi===right.fi||pkeys[left.a]===pkeys[left.b])continue
+      if(pkeys[left.a]!==pkeys[right.b]||pkeys[left.b]!==pkeys[right.a])continue
+      if(keys[left.a]===keys[right.b]&&keys[left.b]===keys[right.a])continue
+      yield [{fi:left.fi,start:left.a,end:left.b,inside:third(left)},
+             {fi:right.fi,start:right.b,end:right.a,inside:third(right)}]
+    }
+  }
+  return {faces,groups,seams,peers:i=>peers.get(keys[i]),island:i=>groups.get(root(i)),twin}
 }
 export function hitTest(t,uv,x,y,mode,radius){
   let nearest=radius*radius,result
@@ -109,12 +123,12 @@ export function dilate(rgba,mask,w,h,padding){
   }
 }
 
-export function padTexture(ctx,meshes,texture,padding){
+export function padTexture(ctx,meshes,texture,padding,image){
   const {width:w,height:h}=ctx.canvas
   const layer=document.createElement('canvas')
   layer.width=w;layer.height=h
   const mask=layer.getContext('2d',{willReadFrequently:true})
-  texture.updateMatrix()
+  if(texture.matrixAutoUpdate)texture.updateMatrix()
   if(!texture.matrix.equals(new texture.matrix.constructor()))throw Error('Padding requires a texture without a UV transform. Disable padding to keep the transform.')
   for(const m of meshes){
     const g=m.geometry,uv=g.attributes[attrName(texture.channel)]
@@ -136,9 +150,10 @@ export function padTexture(ctx,meshes,texture,padding){
   const alpha=mask.getImageData(0,0,w,h).data
   const occupied=new Uint8Array(w*h)
   for(let i=0;i<w*h;i++)occupied[i]=alpha[4*i+3]
-  const pixels=ctx.getImageData(0,0,w,h)
+  const pixels=image||ctx.getImageData(0,0,w,h)
   dilate(pixels.data,occupied,w,h,padding)
   ctx.putImageData(pixels,0,0)
+  return pixels
 }
 
 // A selection retains its original texel-space extents until it is deselected.

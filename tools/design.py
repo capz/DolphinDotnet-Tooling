@@ -50,7 +50,7 @@ view(1,'LOD Compare','Compare detail levels under the same camera','Start with t
 view(2,'Texture','Resize the image and keep the UV layout','Changing the number of pixels does not change the normalized UV coordinates.','texture',[
  ('Choose the scope','Click a mesh and choose its map. Keep linked editing on to update every mesh using that texture in the same slot. Turn it off for an independent copy.'),
  ('Reduce from the master','For a 2048 px atlas, try 512 px first. Smooth filtering suits painted surfaces. Nearest keeps hard pixel edges. Save full resolution before reducing it.'),
- ('Protect the borders','Use an 8 px starting margin. Check narrow gaps at game distance. If the image repeats beyond the atlas, disable padding and verify the wrap. Ctrl+Z reverses the operation.')])
+ ('Protect the borders','Smart seam correction blends similar base colors along UV splits. Turn it off for painted borders. Start with 8 px of padding. Ctrl+Z reverses the whole resize.')])
 view(3,'UV Editor','Scale and rotate a UV island','The radio grille is scaled to 75% and rotated 30° around its center. The model updates as you drag.','uv-transformed',[
  ('Transform an island','Choose Island and click a chart. Drag any corner to scale uniformly. Drag the round handle to rotate. Hold Shift to snap to 15° steps. Shift-click more islands to transform them together.'),
  ('Set exact values','Enter a percentage and angle. Use 100% and 0° to restore the initial size and orientation for this selection. Escape cancels a drag. Ctrl+Z reverses one edit.'),
@@ -65,7 +65,7 @@ left=[
  ('Island transforms and history','Use the original UVs and bounds center. Apply one scale and rotation in texture pixels, accounting for the vertical axis on FBX. Write the result to the live mesh. Store one command per drag, up to 25 commands.')]
 right=[
  ('Topology and seam handling','Join triangles into islands across edges whose position and UV endpoints agree. Treat duplicated corners with identical position and UV as a unit. Stitch only across a geometric pair with two incident faces. Inspect coincident geometry manually.'),
- ('Texture filtering','Rasterize the occupied triangle mask. Before smooth reduction, grow edge colors into unused pixels. Filter, then extend the result again. Padding stops at occupied pixels. A shrinking mip chain will eventually consume a narrow gutter.'),
+ ('Texture filtering','Pad empty texels before smooth reduction. Compare matching opaque base colors on both sides of UV splits. Skip strong contrasts and material breaks. Average the remaining pairs in linear light across linked meshes, then pad again.'),
  ('Publication boundary','The desktop bridge accepts embedded GLBs, invokes the pinned converter and checks each package header. Publish the entire set in a new directory only after every model succeeds. Keep failed batches out of the game directory.')]
 for x,items in [(38,left),(562,right)]:
  y=302
