@@ -22,9 +22,9 @@ function edgeSampler(uv, flipY, {start,end,inside}, {width,height}) {
   const sign=Math.sign(dx*(cy-ay)-dy*(cx-ax))
   if (!sign || !length) return null
   const nx=-sign*dy/length, ny=sign*dx/length
-  function sample(t) {
-    // Look half a pixel inward and check the rounded center against all sides.
-    const u=Math.floor(ax+t*dx+.5*nx), v=Math.floor(ay+t*dy+.5*ny)
+  function sample(t,depth=.5) {
+    // Sample inward and check the rounded center against all sides.
+    const u=Math.floor(ax+t*dx+depth*nx), v=Math.floor(ay+t*dy+depth*ny)
     if (u<0 || v<0 || u>=width || v>=height) return -1
     const px=u+.5, py=v+.5
     if ((px-ax)*nx+(py-ay)*ny < 0 ||
@@ -52,16 +52,28 @@ function faceMaterials(mesh, texture, faceCount) {
 
 // Read every linked mesh against the same snapshot. Accumulate all suggestions
 // before writing, so shared texels are not blended repeatedly by successive LODs.
-export function correctSeams(source, resized, meshes, texture, cached) {
+export function correctSeams(source, resized, meshes, texture, cached, boundary) {
   if (texture.matrixAutoUpdate) texture.updateMatrix()
   if (!texture.matrix.equals(new texture.matrix.constructor())) return null
   const pixels=resized.data, pending=new Map()
   let corrected=0
-  function contribute(i,j) {
-    let sums=pending.get(i)
-    if (!sums) pending.set(i,sums=[0,0,0,0])
-    for (let c=0;c<3;c++) sums[c]+=linear[pixels[j+c]]
+  function contribute(i,j,target=i,weight=1) {
+    let sums=pending.get(target)
+    // At tight corners, the border itself takes precedence over falloff.
+    if (sums && sums[4]>weight) return
+    if (!sums || sums[4]<weight) pending.set(target,sums=[0,0,0,0,weight])
+    for (let c=0;c<3;c++) sums[c]+=linear[pixels[j+c]]-linear[pixels[i+c]]
     sums[3]++
+  }
+  function feather(edge,t,i,j){
+    // Carry the edge offset inward with cubic falloff, preserving detail.
+    for(let d=1;d<boundary.radius;d++){
+      const k=edge.sample(t,d+.5)
+      if(k===i)continue
+      if(k<0||boundary.map.owner[k/4]<=0||difference(pixels,i,k)>sourceLimit)break
+      const x=d/boundary.radius
+      contribute(i,j,k,1-x*x*(3-2*x))
+    }
   }
   for (const mesh of meshes) {
     const geometry=mesh.geometry, uv=geometry.attributes[attrName(texture.channel)]
@@ -73,11 +85,13 @@ export function correctSeams(source, resized, meshes, texture, cached) {
     const graph=cached?.mesh===mesh && cached.uv===uv ? cached.graph : topology(geometry,uv)
     const material=faceMaterials(mesh,texture,graph.faces.length)
     for (const [a,b] of graph.seams()) {
+      if(boundary&&boundary.polygons.has(a.fi)===boundary.polygons.has(b.fi))continue
       const mat=material(a.fi)
       if (!mat || mat!==material(b.fi)) continue
       const left=edgeSampler(uv,texture.flipY,a,resized), right=edgeSampler(uv,texture.flipY,b,resized)
       if (!left || !right) continue
-      const refLeft=edgeSampler(uv,texture.flipY,a,source), refRight=edgeSampler(uv,texture.flipY,b,source)
+      const old=boundary?.before||uv
+      const refLeft=edgeSampler(old,texture.flipY,a,source), refRight=edgeSampler(old,texture.flipY,b,source)
       if (!refLeft || !refRight) continue
       const steps=Math.ceil(Math.max(left.length,right.length))
       let changed=false
@@ -87,6 +101,12 @@ export function correctSeams(source, resized, meshes, texture, cached) {
         const gap=difference(pixels,i,j)
         if (!gap || gap>resizedLimit) continue
         if (difference(source.data,refLeft.sample(t),refRight.sample(t))>sourceLimit) continue
+        if(boundary){
+          const {map}=boundary
+          if(map.owner[i/4]!==map.faces[a.fi]||map.owner[j/4]!==map.faces[b.fi])continue
+          feather(left,t,i,j)
+          feather(right,t,j,i)
+        }
         contribute(i,j)
         contribute(j,i)
         changed=true
@@ -96,7 +116,12 @@ export function correctSeams(source, resized, meshes, texture, cached) {
   }
   for (const [index,sums] of pending) {
     for (let c=0;c<3;c++) {
-      pixels[index+c]=srgb((linear[pixels[index+c]]+sums[c]/sums[3])/2)
+      const adjusted=linear[pixels[index+c]]+sums[c]*sums[4]/(2*sums[3])
+      pixels[index+c]=srgb(Math.min(65535,Math.max(0,adjusted)))
+    }
+    if(boundary&&sums[4]===1){
+      const i=index/4
+      boundary.map.gutter(pixels,i,i%resized.width,Math.floor(i/resized.width))
     }
   }
   return corrected

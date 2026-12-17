@@ -104,6 +104,18 @@ footer button{margin-left:auto;font-size:.94em;color:var(--muted)}
 .seg button:first-child{border-radius:5px 0 0 5px}
 .seg button:last-child{border-radius:0 5px 5px 0}
 .seg button.active{background:#49365f;border-color:var(--accent);color:#e6cfff}
+.selection-modes button{font-size:.88em;padding-inline:.15em}
+.selection-modes button:nth-child(3){flex:1.2}
+.polygon-tools .section{padding-block:clamp(8px,1.35vh,21px);gap:clamp(6px,1vh,13px)}
+.polygon-tools p{font-size:.86em;line-height:1.36}
+.polygon-tools .toggle+p{margin-top:-.28em}
+.polygon-tools .toggle input:disabled{opacity:.5}
+@media(max-height:780px){
+  .polygon-tools .section{padding-block:6px;gap:5px}
+  .polygon-tools fieldset{gap:5px}
+  .polygon-tools :is(.row select,input[type=number],.seg button,.wide){padding-block:.24em}
+  .polygon-tools :is(h2,h3){margin:0}
+}
 fieldset{border:0;padding:0;display:grid;gap:.6em;margin:0}
 p{color:var(--muted);font-size:.91em;line-height:1.48}
 .toast{position:fixed;bottom:10%;max-width:34em;left:50%;transform:translateX(-50%);padding:1em 1.4em;background:#383344;border:1px solid #8e71bc;box-shadow:0 8px 24px #0004;z-index:12;text-align:left;overflow-wrap:anywhere}

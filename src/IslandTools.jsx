@@ -3,6 +3,7 @@ import {ArrowClockwise, CrosshairSimple} from '@phosphor-icons/react'
 
 export function IslandBox({island, cx, cy, factor, dimensions}) {
   const {scale, angle} = island.pose
+  const rotateLabel=island.polygons?'Rotate polygons':'Rotate island'
   const w = Math.max(26, island.spanX * factor * scale)
   const h = Math.max(26, island.spanY * factor * scale)
   const radians = angle * Math.PI / 180
@@ -19,7 +20,7 @@ export function IslandBox({island, cx, cy, factor, dimensions}) {
         title={'Scale uniformly from '+corner} aria-label={'Scale uniformly from '+corner}/>
     )}
     <button data-handle="rotate" className={inside?'inset':''} tabIndex={-1}
-      title="Rotate island · Hold Shift for 15° steps" aria-label="Rotate island">
+      title={rotateLabel+' · Hold Shift for 15° steps'} aria-label={rotateLabel}>
       <ArrowClockwise weight="bold"/>
     </button>
   </div>

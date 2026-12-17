@@ -46,7 +46,7 @@ export class FeatherMap {
     this.height=height
     this.points=Array.from({length:uv.count},(_,i)=>{
       const u=uv.getX(i),v=uv.getY(i)
-      if(!(u>=0&&u<=1&&v>=0&&v<=1))throw Error('Feather brush needs UVs inside a single atlas.')
+      if(!(u>=0&&u<=1&&v>=0&&v<=1))throw Error('Use UVs inside a single atlas.')
       return {x:u*width,y:(flipY?1-v:v)*height}
     })
     this.owner=new Int32Array(width*height)
@@ -73,6 +73,23 @@ export class FeatherMap {
     }
     if(a!==b&&!pairs.length)throw Error('Pick two regions on the same island or on islands sharing a 3D edge.')
     return pairs
+  }
+
+  // Extend only painted borders into empty, opaque texels. Never replace
+  // another chart, a transparent texel or artwork on the protected side.
+  gutter(output,i,x,y) {
+    const {width:w,height:h,owner}=this
+    const fill=(step,limit)=>{
+      for(let n=1;n<=Math.min(2,limit);n++){
+        const j=i+n*step
+        if(owner[j]!==0||output[4*j+3]!==255)break
+        for(let c=0;c<3;c++)output[4*j+c]=output[4*i+c]
+      }
+    }
+    if(x&&owner[i-1]===0)fill(-1,x)
+    if(x<w-1&&owner[i+1]===0)fill(1,w-1-x)
+    if(y&&owner[i-w]===0)fill(-w,y)
+    if(y<h-1&&owner[i+w]===0)fill(w,h-1-y)
   }
 
   sample(source,p) {
@@ -180,23 +197,6 @@ export class FeatherPaint {
     return changed
   }
 
-  // Extend only painted borders into empty, opaque texels. Never replace
-  // another chart, a transparent texel or artwork on the protected side.
-  gutter(i,x,y) {
-    const {map:{width:w,height:h,owner},output}=this
-    const fill=(step,limit)=>{
-      for(let n=1;n<=Math.min(2,limit);n++){
-        const j=i+n*step
-        if(owner[j]!==0||output[4*j+3]!==255)break
-        for(let c=0;c<3;c++)output[4*j+c]=output[4*i+c]
-      }
-    }
-    if(x&&owner[i-1]===0)fill(-1,x)
-    if(x<w-1&&owner[i+1]===0)fill(1,w-1-x)
-    if(y&&owner[i-w]===0)fill(-w,y)
-    if(y<h-1&&owner[i+w]===0)fill(w,h-1-y)
-  }
-
   // Blend the distance to the entire pointer segment. This leaves no
   // scalloping between dabs and makes straight strokes independent of speed.
   segment(from,to,mask=this.coverage) {
@@ -229,7 +229,7 @@ export class FeatherPaint {
   }
   applyPixel(i,side,x,y) {
     if(this.correct(i,side,this.coverage[i]*this.strength/25500)){
-      this.gutter(i,x,y)
+      this.map.gutter(this.output,i,x,y)
       this.changed++
     }
   }

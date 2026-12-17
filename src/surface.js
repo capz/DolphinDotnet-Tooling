@@ -32,7 +32,8 @@ export function surfaceDrag(hit, graph, island, snap) {
   function move(caster) {
     const next = caster.intersectObject(object,false)[0]
     let weights
-    if (next && next.instanceId===instanceId && graph.island(next.faceIndex)===chart) {
+    if (next && next.instanceId===instanceId && graph.island(next.faceIndex)===chart &&
+        (!island.polygons || island.polygons.has(next.faceIndex))) {
       follow(next)
       weights = next.barycoord
     } else {
