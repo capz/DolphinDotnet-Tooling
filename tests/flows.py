@@ -97,7 +97,21 @@ with sync_playwright() as pw:
     field.fill(value)
     field.press('Enter')
     assert float(field.input_value())==float(value)
-   print('Embedded FBX island transforms passed',flush=True)
+   p.get_by_role('switch',name='Drag texture in 3D').check()
+   view=p.locator('.viewport canvas').bounding_box()
+   x,y=view['x']+view['width']*.27,view['y']+view['height']*.54
+   p.mouse.move(x,y)
+   p.mouse.down()
+   box=p.locator('.island-box')
+   start=box.bounding_box()
+   p.mouse.move(x+12,y+6,steps=4)
+   p.mouse.up()
+   assert box.bounding_box()['x']<start['x']-2
+   p.keyboard.press('Control+z')
+   assert abs(box.bounding_box()['x']-start['x'])<.1
+   p.keyboard.press('Control+y')
+   assert box.bounding_box()['x']<start['x']-2
+   print('Embedded FBX island transforms and direct 3D drag passed',flush=True)
   d=save(path.stem+'_saved.glb')
   print('Re-exported',len(d['meshes']),'meshes',len(d.get('animations',[])),'animations',flush=True)
   if 'Fox' in path.name: assert len(d.get('animations',[]))==2

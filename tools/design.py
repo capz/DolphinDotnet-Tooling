@@ -54,7 +54,7 @@ view(2,'Texture','Resize the image and keep the UV layout','Changing the number 
 view(3,'UV Editor','Scale and rotate a UV island','The radio grille is scaled to 75% and rotated 30° around its center. The model updates as you drag.','uv-transformed',[
  ('Transform an island','Choose Island and click a chart. Drag any corner to scale uniformly. Drag the round handle to rotate. Hold Shift to snap to 15° steps. Shift-click more islands to transform them together.'),
  ('Set exact values','Enter a percentage and angle. Use 100% and 0° to restore the initial size and orientation for this selection. Escape cancels a drag. Ctrl+Z reverses one edit.'),
- ('Inspect the seam','Moving UVs changes the sampled image. In Edge mode, Stitch aligns a split to its matching edge. Check for texture stretch and color discontinuities on the model.')])
+ ('Drag texture in 3D','Turn this on in Island mode and drag a detail on the model. Its UV outline moves the opposite way. Alt-drag orbits the camera. Check the borders for new seams.')])
 start(4,'Technical design','One scene document feeds every view','Use a Windows shell around a local, GPU-rendered editor. Keep the asset compiler in a separate process.')
 for i,(name,desc) in enumerate([('01    Read','GLTFLoader or FBXLoader'),('02    Edit','Three.js scene and UVs'),('03    Stage','Embedded GLB per LOD'),('04    Compile','DolphinDotNet.Assets')]):
  x=38+253*i;rect(x,174,245,81,panel);rect(x,174,245,3,accent)
@@ -62,7 +62,7 @@ for i,(name,desc) in enumerate([('01    Read','GLTFLoader or FBXLoader'),('02   
 left=[
  ('Desktop boundary','A .NET 8 WinForms process opens bundled assets in Microsoft Edge WebView2. WebGL 2 renders the scene. Drop and open actions read user-selected files. No service, upload or account is required.'),
  ('LOD and texture scope','Keep FBX LodGroup child order. Otherwise use LOD numbers from ancestor names. Common meshes appear in every level. Geometry gets independent UV buffers. Reuse shared maps until the artist requests a local copy.'),
- ('Island transforms and history','Use the original UVs and bounds center. Apply one scale and rotation in texture pixels, accounting for the vertical axis on FBX. Write the result to the live mesh. Store one command per drag, up to 25 commands.')]
+ ('Island transforms and history','Scale and rotate in texture pixels around the selection center. For 3D dragging, interpolate the original UVs at each pointer hit. Translate by the difference from the grabbed UV. Store one command per drag, up to 25 commands.')]
 right=[
  ('Topology and seam handling','Join triangles into islands across edges whose position and UV endpoints agree. Treat duplicated corners with identical position and UV as a unit. Stitch only across a geometric pair with two incident faces. Inspect coincident geometry manually.'),
  ('Texture filtering','Pad empty texels before smooth reduction. Compare matching opaque base colors on both sides of UV splits. Skip strong contrasts and material breaks. Average the remaining pairs in linear light across linked meshes, then pad again.'),

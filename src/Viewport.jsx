@@ -5,6 +5,7 @@ import {ViewHelper} from 'three/addons/helpers/ViewHelper.js'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
 import {ArrowsOutCardinal,ArrowsClockwise,FrameCorners,Polygon,SelectionAll} from '@phosphor-icons/react'
 import {scopedScene} from './assets'
+import {viewportInput} from './viewportInput'
 
 function studio(canvas,asset,withAxes=false) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,preserveDrawingBuffer:true})
@@ -117,10 +118,11 @@ function studio(canvas,asset,withAxes=false) {
     dispose:()=>{axes?.dispose();ground.geometry.dispose();ground.material.dispose();overlay.dispose();env.dispose();renderer.dispose()}}
 }
 
-export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,selection}){
+export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,selection,onTextureDrag,stopTextureDrag}){
   const canvas=useRef(),viewer=useRef(),[pan,setPan]=useState(false)
   const info=useRef()
-  info.current={index,wire,onPick}
+  info.current={index,wire,onPick,onTextureDrag}
+  const mapping=!!onTextureDrag
   useEffect(()=>{
     const el=canvas.current
     const s=studio(el,asset,true),controls=new OrbitControls(s.camera,el)
@@ -144,6 +146,7 @@ export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,
     const resize=()=>{
       const w=el.clientWidth,h=el.clientHeight
       if(!w||!h)return
+      v.cancelDrag?.()
       s.renderer.setSize(w,h,false)
       s.camera.aspect=w/h;v.reset()
     }
@@ -153,36 +156,26 @@ export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,
     resize()
     controls.addEventListener('change',change)
     const obs=new ResizeObserver(resize);obs.observe(el)
-    let press
-    const down=e=>press=[e.clientX,e.clientY]
-    const up=e=>{
-      if(!press||Math.hypot(e.clientX-press[0],e.clientY-press[1])>4)return
-      s.axes.center.copy(controls.target)
-      if(s.axes.handleClick(e)){s.axes.update(1);controls.update();s.render();return}
-      if(!info.current.onPick)return
-      const box=el.getBoundingClientRect(),ray=new T.Raycaster()
-      ray.setFromCamera({x:(e.clientX-box.x)*2/box.width-1,y:1-(e.clientY-box.y)*2/box.height},s.camera)
-      const meshes=[]
-      s.stage.traverseVisible(o=>{if(o.isMesh)meshes.push(o)})
-      const hit=ray.intersectObjects(meshes,false)[0]
-      if(hit)info.current.onPick(hit)
-    }
-    el.addEventListener('pointerdown',down);el.addEventListener('pointerup',up)
-    return ()=>{obs.disconnect();controls.dispose();s.dispose();delete views[slot];el.removeEventListener('pointerdown',down);el.removeEventListener('pointerup',up)}
+    const disconnect=viewportInput(el,v,info)
+    return ()=>{obs.disconnect();disconnect();controls.dispose();s.dispose();delete views[slot]}
   },[asset,slot,views])
+  useEffect(()=>{
+    viewer.current.cancelDrag()
+    if(mapping)setPan(false)
+  },[mapping,index])
   useEffect(()=>{viewer.current.select(index);viewer.current.render()},[index,rev])
   useEffect(()=>{viewer.current.mark(selection);viewer.current.render()},[selection,index,rev])
   useEffect(()=>{viewer.current.setWire(wire);viewer.current.render()},[wire])
   useEffect(()=>{viewer.current.controls.mouseButtons.LEFT=pan?T.MOUSE.PAN:T.MOUSE.ROTATE},[pan])
   return <section className="viewport">
-    <canvas ref={canvas} aria-label={'3D view '+slot} style={{cursor:pan?'move':'grab'}}/>
+    <canvas ref={canvas} aria-label={'3D view '+slot} style={{cursor:mapping||pan?'move':'grab'}}/>
     <div className="overlay">
     <select aria-label={'Level of detail '+slot} value={index} onChange={e=>choose(+e.target.value)}>
       {asset.variants.map((l,i)=><option key={i} value={i}>{l.label}</option>)}
     </select>
     <div className="tools">
-      <button title="Pan with left mouse" className={pan?'on':''} onClick={()=>setPan(true)}><ArrowsOutCardinal/></button>
-      <button title="Orbit with left mouse" onClick={()=>setPan(false)}><ArrowsClockwise/></button>
+      <button title="Pan with left mouse" className={pan?'on':''} onClick={()=>{stopTextureDrag?.();setPan(true)}}><ArrowsOutCardinal/></button>
+      <button title="Orbit with left mouse" onClick={()=>{stopTextureDrag?.();setPan(false)}}><ArrowsClockwise/></button>
       <button title="Toggle wireframe" className={wire?'on':''} onClick={()=>setWire(!wire)}><Polygon/></button>
       <button title="Frame model" onClick={()=>viewer.current.reset()}><FrameCorners/></button>
     </div></div>
