@@ -1,8 +1,6 @@
 """Compare two resizes of the same embedded GLB in the packaged editor."""
-from io import BytesIO
-import json
+from panel import encode_panel,check_glb
 from pathlib import Path
-import struct
 import sys
 from PIL import Image
 from playwright.sync_api import sync_playwright, expect
@@ -17,7 +15,6 @@ if shots:
 # Two distinct UV charts on a single flat panel. Both borders have the same
 # source color. High-frequency detail on opposite sides filters differently.
 def test_model():
-    png = BytesIO()
     image = Image.new('RGB',(512,512),(22,34,46))
     pixels = image.load()
     for y in range(64,448):
@@ -39,37 +36,7 @@ def test_model():
             if (min(x,383-x)-40)**2+(min(v,383-v)-40)**2 < 11**2:
                 color = (24,56,71)
             pixels[u,y] = color
-    image.save(png,format='PNG')
-    uv = [n/512 for n in (32,448,224,448,224,64,32,64,288,448,480,448,480,64,288,64)]
-    pieces = [struct.pack('<24f', *[a for x in (-1,0) for a in (x,-1,0,x+1,-1,0,x+1,1,0,x,1,0)]),
-              struct.pack('<16f',*uv),struct.pack('<12H',0,1,2,0,2,3,4,5,6,4,6,7),png.getvalue()]
-    views = [{'buffer':0,'byteOffset':sum(map(len,pieces[:i])),'byteLength':len(p)} for i,p in enumerate(pieces)]
-    data = b''.join(pieces)
-    doc = {'asset':{'version':'2.0'},'scene':0,'scenes':[{'nodes':[0]}],'nodes':[{'mesh':0,'name':'Painted panel'}],
-           'meshes':[{'primitives':[{'attributes':{'POSITION':0,'TEXCOORD_0':1},'indices':2,'material':0}]}],
-           'materials':[{'pbrMetallicRoughness':{'metallicFactor':0,'baseColorTexture':{'index':0}}}],
-           'textures':[{'source':0}],'images':[{'bufferView':3,'mimeType':'image/png'}],
-           'buffers':[{'byteLength':len(data)}], 'bufferViews':views,
-           'accessors':[{'bufferView':0,'componentType':5126,'count':8,'type':'VEC3','min':[-1,-1,0],'max':[1,1,0]},
-                        {'bufferView':1,'componentType':5126,'count':8,'type':'VEC2'},
-                        {'bufferView':2,'componentType':5123,'count':12,'type':'SCALAR'}]}
-    def chunk(tag, b, pad):
-        b += pad*((-len(b))%4)
-        return struct.pack('<I4s',len(b),tag)+b
-    body = chunk(b'JSON',json.dumps(doc).encode(),b' ')+chunk(b'BIN\0',data,b'\0')
-    return struct.pack('<4sII',b'glTF',2,len(body)+12)+body, pieces[1]
-
-def check_glb(data,uv,expected):
-    end = 20 + struct.unpack_from('<I',data,12)[0]
-    doc = json.loads(data[20:end])
-    def view(index):
-        v = doc['bufferViews'][index]
-        start = end+8+v.get('byteOffset',0)
-        return data[start:start+v['byteLength']]
-    attrs = doc['meshes'][0]['primitives'][0]['attributes']
-    assert view(doc['accessors'][attrs['TEXCOORD_0']]['bufferView']) == uv
-    tex = Image.open(BytesIO(view(doc['images'][0]['bufferView']))).convert('RGBA')
-    assert tex.size == expected.size and tex.tobytes() == expected.tobytes()
+    return encode_panel(image)
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path='/usr/bin/chromium',

@@ -39,17 +39,22 @@ export function viewportInput(canvas, view, info) {
     if(document.activeElement?.matches('.transform-value input'))document.activeElement.blur()
     const gesture=onTextureDrag(picked,e.shiftKey)
     press=null
-    if(!gesture)return
+    if(!gesture){if(info.current.brush)e.stopImmediatePropagation();return}
     // Let the canvas take focus away from inputs so Ctrl+Z goes to history.
     controls.enabled=false
     canvas.setPointerCapture(e.pointerId)
     drag={id:e.pointerId,x:e.clientX,y:e.clientY,gesture}
   }
   function move(e) {
-    if(!drag||drag.id!==e.pointerId)return
+    if(!drag){
+      if(info.current.brush&&!e.buttons)info.current.brush.hover(hit(e))
+      return
+    }
+    if(drag.id!==e.pointerId)return
     if(!drag.moved && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<2)return
     drag.moved=true
-    drag.gesture.move(ray(e))
+    if(info.current.brush)drag.gesture.move(caster,hit(e))
+    else drag.gesture.move(ray(e))
   }
   function finish(cancel) {
     if(!drag)return
@@ -86,6 +91,7 @@ export function viewportInput(canvas, view, info) {
   const {signal}=events
   canvas.addEventListener('pointerdown',down,{capture:true,signal})
   canvas.addEventListener('pointermove',move,{signal})
+  canvas.addEventListener('pointerleave',()=>info.current.brush?.hover(null),{signal})
   canvas.addEventListener('pointerup',up,{signal})
   canvas.addEventListener('pointercancel',cancel,{signal})
   canvas.addEventListener('lostpointercapture',cancel,{signal})

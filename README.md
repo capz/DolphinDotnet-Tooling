@@ -23,6 +23,21 @@ TexelDolphin is a Windows x64 editor for UV maps and embedded textures, with nat
 - **DolphinDotNet** creates a fresh directory containing a .dndmodel per selected level and Export.txt. Choose 256 px and two mip levels as a starting point for props. Check the report for the package and texture memory estimate. If the material uses unsupported PBR effects, inspect the effect of diffuse approximation in game before accepting it. It may discard normal and metallic shading. Compilation failures leave existing exports in place.
 - **glTF 2.0** writes embedded GLB. The export panel creates one GLB per LOD, zipped together for multiple levels. File → Save GLB copy keeps all variants in a single document at their edited sizes. Some viewers show these groups simultaneously. The editor does not write FBX.
 
+### Feathering a color transition in 3D
+
+[Pick two regions](docs/feather-pick.png) · [Before painting](docs/feather-brush.png) · [Preview the blend](docs/feather-review.png) · [Shared FBX texture](docs/feather-linked.png)
+
+Use the **Feather brush** when the artwork lines up but a color change still reveals the join. It edits the base color at the current resolution and leaves the UVs in place. All processing happens locally without AI.
+
+1. In **Texture**, choose the mesh, **Base color** and **Feather brush**. Click a representative patch on each side of the join in 3D. Pick away from outlines, highlights and decals. Click a swatch to sample that side again before painting.
+2. Left-drag along the join. Within a single UV island, follow the color transition. Between two islands, the brush follows their shared model edge. The two half circles in the texture preview show where the stroke lands. Alt + left drag orbits, right drag pans and the wheel zooms.
+3. Set **Radius** in texture pixels (2–128, default 24) and **Strength** (1–100%, default 80%). **Both sides** meets in the middle. **Match A to B** keeps B as the reference. **Match B to A** keeps A as the reference. Adjust the settings and use **Show original** to compare in both views.
+4. By default, only the selected mesh gets a new texture. If other meshes or LODs share it, enable **All linked meshes** to update those too. **Apply blend** commits the preview in one undoable edit. **Cancel** discards it.
+
+Esc cancels an active stroke. Ctrl+Z and Ctrl+Y step through the most recent 25 preview strokes. Older strokes keep their painted footprint. After applying, Ctrl+Z restores the original texture and mesh links. Apply or cancel before changing tools, switching LODs or saving.
+
+Both samples must be opaque, on one mesh and on one untransformed base-color atlas with UVs in 0–1 and at most 16 megapixels. The brush skips overlapping texels and strongly contrasting markings. It cannot fix lighting or normal discontinuities. See the [brush design and verification notes](docs/feather-brush.md) for how it handles split UVs and texture detail.
+
 ### Checking a resized seam
 
 [Texture inspector](docs/texture.png) · [Padding alone](docs/seam-before.png) · [Padding and smart correction](docs/seam-after.png)
@@ -76,7 +91,7 @@ bash tools/publish.sh ../DolphinDotNet
 
 The packaged application starts from `release/TexelDolphin/TexelDolphin.exe`. The portable preview is `release/TexelDolphin-Preview.html`. For a local single-file release, run `npm run build` then `python3 tools/build_release.py ../DolphinDotNet 0.2.0` with the compiler Git checkout. Outputs are under `release/files/`. The React application runs offline from a WebView2 virtual host. The Vite preview has no desktop export bridge. Development only needs a loopback connection.
 
-For the scripted checks, install Python Playwright, Pillow and Chromium. After publishing, run `python3 tests/seams.py` for the controlled resize comparison, undo/redo and embedded GLB checks. Supply an optional screenshot directory as the first argument and an optional packaged web directory as the second.
+For the scripted checks, install Python Playwright, Pillow and Chromium. After publishing, run `python3 tests/seams.py` for the controlled resize comparison and `python3 tests/feather.py` for 3D painting, undo/redo, linked LODs, 2K textures and embedded GLB checks. Both scripts accept an optional screenshot directory as the first argument and an optional packaged web directory as the second. The [brush verification notes](docs/feather-brush.md) describe the optional FBX pass.
 
 tests/capture.py reads the loopback preview. Run `python3 tests/islands.py` to exercise the packaged controls and compare saved GLB positions and UVs. Supply a screenshot directory as the first argument to capture the editor at two window sizes. tests/flows.py takes a scratch directory followed by optional model paths and runs against the packaged web files, intercepting export messages. tests/fixture.py uses Blender in background mode to convert the resulting radio.glb to an embedded FBX. Build tests/bridge/check.csproj to the same output directory as a Linux build of DolphinDotNet.Assets to process the captured JSON jobs with the real compiler. tests/host.sh takes a full DolphinDotNet checkout and an absolute output executable path. Run that executable with a storage root containing an sd directory and one or more sd:/file.dndmodel arguments.
 

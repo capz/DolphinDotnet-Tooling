@@ -5,6 +5,7 @@ import {ViewHelper} from 'three/addons/helpers/ViewHelper.js'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
 import {ArrowsOutCardinal,ArrowsClockwise,FrameCorners,Polygon,SelectionAll} from '@phosphor-icons/react'
 import {scopedScene} from './assets'
+import {ModelBrush} from './FeatherBrush'
 import {viewportInput} from './viewportInput'
 
 function studio(canvas,asset,withAxes=false) {
@@ -59,13 +60,14 @@ function studio(canvas,asset,withAxes=false) {
   scene.add(ground)
   const overlay=new T.MeshBasicMaterial({wireframe:true,color:0xfff5ec,transparent:true,opacity:.37,depthWrite:false})
   let model,wire=false,highlight
-  function select(index){
+  function select(index,brush){
     highlight?.geometry.dispose()
     highlight?.material.dispose()
     highlight=null
     stage.clear()
     model=scopedScene(asset,index)
     model.traverse(o=>{if(o.isLight||o.isCamera)o.visible=false})
+    brush?.display(model)
     stage.add(model)
   }
   function mark(selection){
@@ -118,10 +120,10 @@ function studio(canvas,asset,withAxes=false) {
     dispose:()=>{axes?.dispose();ground.geometry.dispose();ground.material.dispose();overlay.dispose();env.dispose();renderer.dispose()}}
 }
 
-export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,selection,onTextureDrag,stopTextureDrag}){
+export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,selection,onTextureDrag,stopTextureDrag,brush}){
   const canvas=useRef(),viewer=useRef(),[pan,setPan]=useState(false)
   const info=useRef()
-  info.current={index,wire,onPick,onTextureDrag}
+  info.current={index,wire,onPick,onTextureDrag,brush}
   const mapping=!!onTextureDrag
   useEffect(()=>{
     const el=canvas.current
@@ -163,18 +165,20 @@ export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,
     viewer.current.cancelDrag()
     if(mapping)setPan(false)
   },[mapping,index])
-  useEffect(()=>{viewer.current.select(index);viewer.current.render()},[index,rev])
+  useEffect(()=>{viewer.current.select(index,brush);viewer.current.render()},[index,rev,brush,brush?.original,brush?.shared])
+  useEffect(()=>{if(brush)viewer.current.render()},[brush,brush?.version])
   useEffect(()=>{viewer.current.mark(selection);viewer.current.render()},[selection,index,rev])
   useEffect(()=>{viewer.current.setWire(wire);viewer.current.render()},[wire])
   useEffect(()=>{viewer.current.controls.mouseButtons.LEFT=pan?T.MOUSE.PAN:T.MOUSE.ROTATE},[pan])
   return <section className="viewport">
-    <canvas ref={canvas} aria-label={'3D view '+slot} style={{cursor:mapping||pan?'move':'grab'}}/>
+    <canvas ref={canvas} aria-label={'3D view '+slot} style={{cursor:brush?'crosshair':mapping||pan?'move':'grab'}}/>
+    {brush&&viewer.current&&<ModelBrush brush={brush} view={viewer.current}/>}
     <div className="overlay">
     <select aria-label={'Level of detail '+slot} value={index} onChange={e=>choose(+e.target.value)}>
       {asset.variants.map((l,i)=><option key={i} value={i}>{l.label}</option>)}
     </select>
     <div className="tools">
-      <button title="Pan with left mouse" className={pan?'on':''} onClick={()=>{stopTextureDrag?.();setPan(true)}}><ArrowsOutCardinal/></button>
+      <button title="Pan with left mouse" className={pan?'on':''} onClick={()=>{if(stopTextureDrag?.()!==false)setPan(true)}}><ArrowsOutCardinal/></button>
       <button title="Orbit with left mouse" onClick={()=>{stopTextureDrag?.();setPan(false)}}><ArrowsClockwise/></button>
       <button title="Toggle wireframe" className={wire?'on':''} onClick={()=>setWire(!wire)}><Polygon/></button>
       <button title="Frame model" onClick={()=>viewer.current.reset()}><FrameCorners/></button>

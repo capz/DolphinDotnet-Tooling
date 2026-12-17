@@ -3,12 +3,13 @@ import {ArrowsOutCardinal,ArrowsClockwise,FrameCorners,LinkSimple,LinkSimpleBrea
 import {attrName,topology,transform,hitTest,padTexture,IslandTransform,rotateByPointer} from './uv'
 import {IslandBox,IslandFields} from './IslandTools'
 import {correctSeams} from './seams'
+import {AtlasBrush,FeatherTools,FeatherSession} from './FeatherBrush'
 import {surfaceDrag} from './surface'
 import {slots,mats,saveBlob} from './assets'
 import * as T from 'three'
 
-export function Switch({value,set,children}){
-  return <label className="row toggle">{children}<input type="checkbox" role="switch" checked={value} onChange={e=>set(e.target.checked)}/></label>
+export function Switch({value,set,children,disabled=false}){
+  return <label className="row toggle">{children}<input type="checkbox" role="switch" disabled={disabled} checked={value} onChange={e=>set(e.target.checked)}/></label>
 }
 export function Dropdown({label,value,values,set}){
   return <label className="row">{label}<select value={value} onChange={e=>set(e.target.value)}>
@@ -16,7 +17,7 @@ export function Dropdown({label,value,values,set}){
   </select></label>
 }
 const empty=()=>({ids:new Set(),edge:[]})
-function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing,island,record,refresh}){
+function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing,island,record,refresh,brush}){
   const [frame,setFrame]=useState(0)
   const ref=useRef(),drag=useRef(),[zoom,setZoom]=useState(1),[pan,setPan]=useState([0,0]),[lines,setLines]=useState(true)
   const [dimensions,size]=useState([0,0])
@@ -59,7 +60,7 @@ function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing
       }
       if(sel.ids.size<350)for(const id of sel.ids){ctx.fillStyle='#d5bcff';ctx.fillRect(x(id)-2,y(id)-2,4,4)}
     }
-  },[width,height,ox,oy,t,sel,rev,lines,image,texture,frame,island?.pose])
+  },[width,height,ox,oy,t,sel,rev,lines,image,texture,frame,island?.pose,brush?.version])
   const pointer=e=>{
     const rect=ref.current.getBoundingClientRect()
     const u=(e.clientX-rect.x-ox)/width,v=(e.clientY-rect.y-oy)/height
@@ -177,10 +178,25 @@ function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing
       onPointerDown={down} onPointerMove={move} onPointerUp={finish}
       onPointerCancel={e=>finish(e,true)} onLostPointerCapture={e=>finish(e,true)}>
       <canvas ref={ref} aria-label="UV canvas"/>
+      {brush&&factor>0&&<AtlasBrush {...{brush,ox,oy,factor}}/>}
       {island && lines && factor>0 && <IslandBox {...{island,cx,cy,factor,dimensions}}/>}
     </div>
     <div className="caption">{image?w+' × '+h+' px':'No texture'}<span>{uv?t.groups.size+' UV islands':'No UV set'}</span></div>
   </section>
+}
+
+function replaceTexture({texture,mesh,asset,slot,mat,record},image,shared,users){
+  const next=texture?texture.clone():new T.Texture()
+  next.source=new T.Source(image)
+  if(!texture){next.flipY=/\.fbx$/i.test(asset.name);next.colorSpace=T.SRGBColorSpace}
+  next.name=texture?.name||'BaseColor'
+  next.needsUpdate=true
+  const apply=m=>{const b=m.clone();b[slot]=next;b.needsUpdate=true;return b}
+  const changes=(shared?users:[mesh]).map(m=>{
+    const mm=mats(m).map(a=>(a===mat||(texture&&a[slot]===texture))?apply(a):a)
+    return [m,m.material,Array.isArray(m.material)?mm:mm[0]]
+  })
+  record({undo:()=>changes.forEach(([m,old])=>m.material=old),redo:()=>changes.forEach(([m,,next])=>m.material=next)})
 }
 
 function TextureTools({texture,mat,mesh,asset,slot,record,notify,uv,t}){
@@ -192,19 +208,7 @@ function TextureTools({texture,mat,mesh,asset,slot,record,notify,uv,t}){
   useEffect(()=>{W(original?.width||1024);H(original?.height||1024)},[original])
   const ratio=(original?.width||1)/(original?.height||1)
   const users=texture?asset.meshes.filter(m=>mats(m).some(a=>a[slot]===texture)):[mesh]
-  function replace(image){
-    const next=texture?texture.clone():new T.Texture()
-    next.source=new T.Source(image)
-    if(!texture){next.flipY=/\.fbx$/i.test(asset.name);next.colorSpace=T.SRGBColorSpace}
-    next.name=texture?.name||'BaseColor'
-    next.needsUpdate=true
-    const apply=m=>{const b=m.clone();b[slot]=next;b.needsUpdate=true;return b}
-    const changes=(shared?users:[mesh]).map(m=>{
-      const mm=mats(m).map(a=>(a===mat||(texture&&a[slot]===texture))?apply(a):a)
-      return [m,m.material,Array.isArray(m.material)?mm:mm[0]]
-    })
-    record({undo:()=>changes.forEach(([m,old])=>m.material=old),redo:()=>changes.forEach(([m,,next])=>m.material=next)})
-  }
+  const replace=image=>replaceTexture({texture,mesh,asset,slot,mat,record},image,shared,users)
   function resize(){
     if(!Number.isInteger(w)||!Number.isInteger(h)||Math.min(w,h)<1||Math.max(w,h)>8192||w*h>16777216)return notify('Use whole pixels up to 8192 per side and 16 megapixels total.')
     try{
@@ -284,7 +288,7 @@ function TextureTools({texture,mat,mesh,asset,slot,record,notify,uv,t}){
 
 const mapsFor=mat=>Object.keys(slots).filter(k=>mat[k]?.image)
 
-export function Editor({asset,index,editing,rev,record,notify,update,drag3D,setDrag3D,children}){
+export function Editor({asset,index,editing,rev,record,notify,update,drag3D,setDrag3D,brush,setBrush,refreshBrush,leaveBrush,children}){
   const list=asset.variants[index].list
   const [part,setPart]=useState(0),[mi,setMi]=useState(0),[key,setKey]=useState('map'),[channel,Channel]=useState('auto')
   const [mode,Mode]=useState('Island'),[sel,select]=useState(empty),[snap,Snap]=useState(false),[amount,Amount]=useState(1)
@@ -293,7 +297,7 @@ export function Editor({asset,index,editing,rev,record,notify,update,drag3D,setD
   const slot=available.includes(key)?key:available[0]||'map',texture=mat[slot]
   const attrs=mesh.geometry.attributes
   const channels=Object.keys(attrs).filter(k=>/^uv\d*$/.test(k))
-  const uv=attrs[channel==='auto'?attrName(texture?.channel):channel]
+  const uv=attrs[!editing||channel==='auto'?attrName(texture?.channel):channel]
   const t=useMemo(()=>uv&&topology(mesh.geometry,uv),[mesh,uv,rev])
   const [,refresh]=React.useReducer(n=>n+1,0)
   const image=texture?.image
@@ -354,6 +358,19 @@ export function Editor({asset,index,editing,rev,record,notify,update,drag3D,setD
       }
     }
   }
+  function beginFeather(){
+    if(brush)return
+    try{
+      setBrush(new FeatherSession({asset,mesh,uv,t,texture,refresh:refreshBrush,notify}))
+      notify('')
+    }catch(error){notify(error.message)}
+  }
+  function applyBlend(){
+    brush.flush()
+    replaceTexture({texture,mesh,asset,slot,mat,record},brush.canvas,brush.shared,brush.users)
+    setBrush(null)
+    notify('Blend applied · UV layout preserved')
+  }
   function commit(before){
     const after=uv.array.slice()
     const set=data=>{uv.array.set(data);uv.needsUpdate=true}
@@ -378,16 +395,21 @@ export function Editor({asset,index,editing,rev,record,notify,update,drag3D,setD
   }
   return <>
     <div className="editwork">
-      {React.cloneElement(children,{selection,onPick:pick,onTextureDrag:canDrag&&drag3D?startDrag:null,
-        stopTextureDrag:()=>setDrag3D(false)})}
-      <Atlas {...{mesh,texture,t,uv,sel,select,mode,snap,commit,update,rev,editing,island,record,refresh}}/>
+      {React.cloneElement(children,{selection,brush,onPick:brush?null:pick,
+        onTextureDrag:brush?hit=>brush.begin(hit):canDrag&&drag3D?startDrag:null,
+        stopTextureDrag:()=>brush?leaveBrush():setDrag3D(false)})}
+      <Atlas {...{mesh,texture:brush?.visibleTexture||texture,t,uv,sel,select,mode,snap,commit,update,rev,editing,island,record,refresh,brush}}/>
     </div>
     <aside className="inspector">
       <div className="section">
         <h2>{editing?'UV tools':'Texture'}</h2>
-        <Dropdown label="Mesh" value={list.indexOf(mesh)} set={i=>choose(+i)} values={list.map((m,i)=>[i,m.name])}/>
-        {mats(mesh).length>1&&<Dropdown label="Material" value={mi} set={i=>setMi(+i)} values={mats(mesh).map((m,i)=>[i,m.name||'Material '+i])}/>}
-        <Dropdown label="Map" value={slot} set={setKey} values={(available.length?available:['map']).map(k=>[k,slots[k]])}/>
+        <Dropdown label="Mesh" value={list.indexOf(mesh)} set={i=>{if(leaveBrush())choose(+i)}} values={list.map((m,i)=>[i,m.name])}/>
+        {mats(mesh).length>1&&<Dropdown label="Material" value={mi} set={i=>{if(leaveBrush())setMi(+i)}} values={mats(mesh).map((m,i)=>[i,m.name||'Material '+i])}/>}
+        <Dropdown label="Map" value={slot} set={v=>{if(leaveBrush())setKey(v)}} values={(available.length?available:['map']).map(k=>[k,slots[k]])}/>
+        {!editing&&slot==='map'&&texture?.image&&<div className="seg">
+          <button className={!brush?'active':''} aria-pressed={!brush} onClick={leaveBrush}>Resize</button>
+          <button className={brush?'active':''} aria-pressed={!!brush} onClick={beginFeather}>Feather brush</button>
+        </div>}
         {editing&&<Dropdown label="UV set" value={channel} set={Channel} values={[[ 'auto','From map'],...channels.map(k=>[k,k==='uv'?'UV0':k.toUpperCase()])]}/>}
       </div>
       {editing?(uv?<><div className="section">
@@ -407,6 +429,7 @@ export function Editor({asset,index,editing,rev,record,notify,update,drag3D,setD
         <div className="seg">{[.9,1.1].map(s=><button key={s} onClick={()=>adjust(0,0,0,s)}>Scale {s}×</button>)}</div></>}</fieldset>
         {mode==='Edge'&&<><p>{mate?'Align this edge to its mesh neighbour. Check for texture stretch.':'Select a split edge with one matching neighbour.'}</p><button className="primary" disabled={!mate} onClick={stitch}>Stitch edge</button></>}
       </div></>:<div className="section"><p>This mesh has no coordinates for the selected UV set.</p></div>):
+      brush?<FeatherTools brush={brush} apply={applyBlend} cancel={()=>setBrush(null)} Switch={Switch}/>:
       <TextureTools {...{texture,mesh,asset,slot,mat,record,notify,uv,t}}/>}
     </aside>
   </>
