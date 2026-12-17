@@ -36,8 +36,20 @@ Undo history starts fresh when you reopen. Apply or cancel any pending Feather b
 - **Stitch edge** aligns the endpoints of a split edge with its matching edge. Choose Edge and click the split you want to move. Inspect the result, especially on mirrored or overlapping charts.
 - **Smart seam correction** is on by default for **Base color → Smooth**. Click **Apply resize** to blend matching UV borders and see the corrected edge count. The algorithm runs locally without AI. It leaves UVs fixed. Turn it off to preserve subtle painted borders. Nearest and other map types bypass correction.
 - **Seam padding** copies edge colors into unused pixels before smooth downsizing and after resizing. For tightly packed atlases, inspect the result at multiple distances. For transformed or repeating UVs outside the atlas disable padding. The tool preserves normalized UVs when resizing. It does not repaint textures to follow moved islands or reconnect broken normals. Changing coordinates can introduce new seams. Save a full-size copy before reducing images and resize from that master each time.
-- **DolphinDotNet** creates a fresh directory containing a .dndmodel per selected level and Export.txt. Choose 256 px and two mip levels as a starting point for props. Check the report for the package and texture memory estimate. If the material uses unsupported PBR effects, inspect the effect of diffuse approximation in game before accepting it. It may discard normal and metallic shading. Compilation failures leave existing exports in place.
-- **glTF 2.0** writes embedded GLB. The export panel creates one GLB per LOD, zipped together for multiple levels. File → Save GLB copy keeps all variants in a single document at their edited sizes. Some viewers show these groups simultaneously. The editor does not write FBX.
+- **DolphinDotNet** creates a new folder for the successful `.dndmodel` files and `Export.txt`. Choose 256 px and two mip levels as a starting point for props. Check the report for the package and texture memory estimate. If the material uses unsupported PBR effects, inspect the effect of diffuse approximation in game before accepting it. It may discard normal and metallic shading.
+- **glTF 2.0** writes embedded GLB. The export panel creates one GLB per LOD, zipped together for multiple levels. If preparation fails for a level, the ZIP contains the successful levels and the dialog lists the errors. File → Save GLB copy keeps all variants in a single document at their edited sizes. Some viewers show these groups simultaneously. The editor does not write FBX.
+
+### Find your exported models
+
+After **Apply optimization**, go to **LOD Compare**, choose **DolphinDotNet** and click **Export**. Choose a parent directory. TexelDolphin creates a timestamped subfolder inside it. The results stay on screen until you close them. Click **Open output folder** to go straight to the files.
+
+[![Two levels saved and a third rejected by the compiler](docs/export-partial.png)](docs/export-partial.png)
+
+Each selected LOD is attempted independently. If LOD 1 fails, LODs 0, 2 and 3 can still save under their original numbers. The dialog and `Export.txt` list the failed file and its error. If every level fails, the dialog lists the errors and no new folder is created. To retry one level, select it in the right viewport, turn off **All LODs** and export again. Earlier export folders remain unchanged.
+
+A warning about how much Critical detail fits at 32 px describes texture quality. You can apply the preview and export that level. If **Apply optimization** is disabled because regions cannot fit, increase the texture size, reduce **Critical minimum** or protect fewer regions.
+
+[Failed middle LOD with a successful 32 px level](docs/export-middle.png) · [All selected levels failed](docs/export-failed.png) · [Compact window](docs/export-compact.png)
 
 ### Optimize textures for small LODs
 
@@ -167,6 +179,14 @@ blender -b --factory-startup --python tests/fixture.py -- "$out/Emission_LODs.gl
 python3 tests/uvmaps.py "$out" release/TexelDolphin/web "$out/Emission_LODs.fbx"
 python3 tests/optimize.py "$out/optimize" release/TexelDolphin/web "$out/Emission_LODs.fbx"
 python3 tests/projects.py "$out/projects" release/TexelDolphin/web "$out/Emission_LODs.fbx"
+```
+
+To check partial exports with the real compiler on Linux, build the compiler and test bridge into the same folder and run the packaged editor checks. The script simulates the Windows picker and Explorer request, then checks the files, report and persistent dialog.
+
+```bash
+dotnet build ../DolphinDotNet/tools/DolphinDotNet.Assets/DolphinDotNet.Assets.csproj -c Release -o "$out/compiler"
+dotnet build tests/bridge/check.csproj -c Release -o "$out/compiler"
+python3 tests/exports.py "$out/exports" "$out/compiler/check.dll"
 ```
 
 tests/capture.py reads the loopback preview. Run `python3 tests/islands.py` to exercise the packaged controls and compare saved GLB positions and UVs. Supply a screenshot directory as the first argument to capture the editor at two window sizes. tests/flows.py takes a scratch directory followed by optional model paths and runs against the packaged web files, intercepting export messages. tests/fixture.py uses Blender in background mode to convert the resulting radio.glb to an embedded FBX. Build tests/bridge/check.csproj to the same output directory as a Linux build of DolphinDotNet.Assets to process the captured JSON jobs with the real compiler. tests/host.sh takes a full DolphinDotNet checkout and an absolute output executable path. Run that executable with a storage root containing an sd directory and one or more sd:/file.dndmodel arguments.

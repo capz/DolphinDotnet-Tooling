@@ -18,6 +18,7 @@ internal sealed class EditorWindow : Form
     const string EditorOrigin = "https://" + EditorHost;
     readonly WebView2 web = new() { Dock = DockStyle.Fill };
     bool writing;
+    string? lastExport;
 
     public EditorWindow()
     {
@@ -70,6 +71,8 @@ internal sealed class EditorWindow : Form
         }
     }
 
+    void Reply(object result) => web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(result));
+
     // Leave the WebView callback before opening a native modal dialog.
     void Export(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
@@ -79,16 +82,26 @@ internal sealed class EditorWindow : Form
         BeginInvoke(async () => {
             try
             {
+                if(json==JsonSerializer.Serialize("openExportFolder"))
+                {
+                    // The WebView never supplies a path or an executable.
+                    if(!Directory.Exists(lastExport))throw new DirectoryNotFoundException("The export folder is no longer available.");
+                    using var explorer=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(lastExport){UseShellExecute=true});
+                    Reply(new{opened=true});
+                    return;
+                }
+                lastExport=null;
                 var job=JsonSerializer.Deserialize<ExportJob>(json) ?? throw new InvalidDataException("Invalid export.");
                 using var dialog=new FolderBrowserDialog{Description="Choose a destination for the new model folder",UseDescriptionForTitle=true};
-                string message="Export cancelled";
-                if(dialog.ShowDialog(this)==DialogResult.OK)
-                    message=await Task.Run(()=>job.Compile(dialog.SelectedPath));
-                web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new{message}));
+                if(dialog.ShowDialog(this)!=DialogResult.OK){Reply(new{message="Export cancelled"});return;}
+                var destination=dialog.SelectedPath;
+                var result=await Task.Run(()=>job.Compile(destination));
+                lastExport=result.folder;
+                Reply(result);
             }
             catch(Exception ex)
             {
-                web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new{error=ex.Message}));
+                Reply(new{error=ex.Message});
             }
             finally{writing=false;}
         });
