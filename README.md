@@ -41,11 +41,11 @@ Release tags, executable names and Windows file versions follow `0.update.bugfix
 - Fixes, tests, documentation and maintenance increment only the last number. For example, `0.2.3` becomes `0.2.4`.
 - The workflow recognizes titles starting with `feat`, `feature`, `add`, `adds`, `implement`, `introduce`, `enable`, `support`, `new`, `enhance` or `redesign`, and breaking Conventional Commits such as `refactor!:`. Other titles default to a fix. Optional labels `feature`, `enhancement`, `breaking change` or `release:update` select an update. Labels `bug`, `bugfix` or `release:bugfix` select a fix. Update labels take precedence.
 
-The workflow reserves the version tag before building. It publishes only after the Windows check passes and all assets are uploaded. Each release includes SHA-256 checksums and the corresponding GPL compiler source. Rerun a failed workflow or use **Actions → Release TexelDolphin → Run workflow** on `main` with the merged PR number. A retry reuses its reserved version, and an existing published release stays intact.
+The workflow reserves the version tag before building. It publishes only after the Windows check passes and all assets are uploaded. The workflow uploads only the Windows EXE and its SHA-256 checksum. The release notes and bundled notices link to the exact DolphinDotNet compiler revision. GitHub automatically displays ZIP and tar.gz links for the tagged repository. Rerun a failed workflow or use **Actions → Release TexelDolphin → Run workflow** on `main` with the merged PR number. A retry reuses its reserved version, and an existing published release stays intact.
 
 ## Build and verification
 
-Use Node 22.12+ or 24, npm, .NET SDK 8 and Python 3.11+. For a Git checkout, place [DolphinDotNet](https://github.com/capz/DolphinDotNet) alongside TexelDolphin at `../DolphinDotNet`. The development source ZIP already includes the compiler sources from revision `9dcc4b6d111b109860be294820d0b14b21b8eced`, licensed GPL-2.0-only. The editor invokes the converter in a separate process.
+Use Node 22.12+ or 24, npm, .NET SDK 8 and Python 3.11+. For a Git checkout, place [DolphinDotNet](https://github.com/capz/DolphinDotNet) alongside TexelDolphin at `../DolphinDotNet`. The Windows workflow pins the compiler to [DolphinDotNet revision 9dcc4b6](https://github.com/capz/DolphinDotNet/tree/9dcc4b6d111b109860be294820d0b14b21b8eced), licensed GPL-2.0-only. The editor invokes the converter in a separate process.
 
 ```sh
 # Run from the TexelDolphin directory.

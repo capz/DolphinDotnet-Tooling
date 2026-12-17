@@ -1,13 +1,15 @@
 param([Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
 $files = Resolve-Path 'release/files'
-foreach ($line in Get-Content "$files/SHA256SUMS.txt") {
-    $expected, $name = $line -split '  ', 2
-    if ((Get-FileHash "$files/$name").Hash -ne $expected) { throw "Checksum mismatch for $name" }
+$name = "TexelDolphin-$Version-win-x64.exe"
+if (@(Get-ChildItem -Force $files).Count -ne 2) { throw 'Expected only the EXE and checksum file' }
+$hash = (Get-FileHash "$files/$name").Hash
+if ((Get-Content "$files/SHA256SUMS.txt" -Raw).Trim() -ne "$hash  $name") {
+    throw "Expected one checksum for $name"
 }
 $work = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid()))
 $env:DOTNET_BUNDLE_EXTRACT_BASE_DIR = Join-Path $work 'Extracted'
-$exe = Copy-Item "$files/TexelDolphin-$Version-win-x64.exe" $work -PassThru
+$exe = Copy-Item "$files/$name" $work -PassThru
 if ($exe.VersionInfo.FileVersion -ne "$Version.0") { throw "Wrong EXE version: $($exe.VersionInfo.FileVersion)" }
 
 # Only the downloaded EXE is in this directory. No build output is on the search path.
@@ -23,6 +25,12 @@ try {
     $compiler = Get-ChildItem $env:DOTNET_BUNDLE_EXTRACT_BASE_DIR -Recurse -Filter 'DolphinDotNet.Assets.exe'
     if (@($compiler).Count -ne 1) { throw 'Missing bundled asset compiler' }
     $root = $compiler.DirectoryName
+    if (Get-ChildItem $root -Recurse -File -Include '*.zip','*.cs','*.csproj','*.jsx','*.map') {
+        throw 'Source archive or source files found inside the Windows release'
+    }
+    if ((Get-Content "$root/Notices/DolphinDotNet.txt" -Raw) -notmatch 'https://github\.com/capz/DolphinDotNet/archive/[0-9a-f]{40}\.zip') {
+        throw 'Missing link to the exact compiler revision'
+    }
     foreach ($asset in 'web/index.html','web/enamel.png','web/face.png','WebView2Loader.dll','Notices/three.txt','DolphinDotNet-LICENSE.txt') {
         if (!(Test-Path (Join-Path $root $asset))) { throw "Missing $asset" }
     }

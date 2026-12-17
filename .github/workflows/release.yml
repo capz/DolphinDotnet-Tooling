@@ -63,10 +63,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.version.outputs.version }}
           SHA: ${{ needs.version.outputs.sha }}
+          SDK_SHA: ${{ needs.build.outputs.sdk_sha }}
           PR: ${{ needs.version.outputs.pr }}
         run: |
           set -euo pipefail
           sha256sum --check SHA256SUMS.txt
+          [[ "$SDK_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$VERSION" --jq .object.sha)" = "$SHA"
           if draft=$(gh release view "$VERSION" --json isDraft --jq .isDraft 2>/dev/null); then
             if [[ "$draft" == false ]]; then
@@ -76,10 +78,9 @@ jobs:
           else
             gh release create "$VERSION" --verify-tag --draft --target "$SHA" \
               --title "TexelDolphin $VERSION" \
-              --notes "Built from #$PR ($SHA). Download TexelDolphin-$VERSION-win-x64.exe and run it on Windows 10 or 11 x64 with WebView2 Evergreen installed. The unsigned executable includes .NET and the DolphinDotNet compiler."
+              --notes "Built from #$PR ($SHA). Download TexelDolphin-$VERSION-win-x64.exe and run it on Windows 10 or 11 x64 with WebView2 Evergreen installed. The unsigned executable includes .NET and the DolphinDotNet compiler. [Corresponding compiler source (GPL-2.0-only)](https://github.com/capz/DolphinDotNet/archive/$SDK_SHA.zip)"
           fi
-          gh release upload "$VERSION" --clobber "TexelDolphin-$VERSION-win-x64.exe" \
-            "TexelDolphin-$VERSION-compiler-source.zip" SHA256SUMS.txt
+          gh release upload "$VERSION" --clobber "TexelDolphin-$VERSION-win-x64.exe" SHA256SUMS.txt
           latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 \
             --json tagName --jq '.[].tagName' | grep -E '^0\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
           if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]]; then
