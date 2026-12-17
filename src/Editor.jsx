@@ -3,6 +3,7 @@ import {ArrowsOutCardinal,ArrowsClockwise,FrameCorners,LinkSimple,LinkSimpleBrea
 import {attrName,topology,transform,hitTest,padTexture,IslandTransform,rotateByPointer} from './uv'
 import {IslandBox,IslandFields} from './IslandTools'
 import {correctSeams} from './seams'
+import {surfaceDrag} from './surface'
 import {slots,mats,saveBlob} from './assets'
 import * as T from 'three'
 
@@ -281,12 +282,14 @@ function TextureTools({texture,mat,mesh,asset,slot,record,notify,uv,t}){
   </>
 }
 
-export function Editor({asset,index,editing,rev,record,notify,update,pick,children}){
+const mapsFor=mat=>Object.keys(slots).filter(k=>mat[k]?.image)
+
+export function Editor({asset,index,editing,rev,record,notify,update,drag3D,setDrag3D,children}){
   const list=asset.variants[index].list
   const [part,setPart]=useState(0),[mi,setMi]=useState(0),[key,setKey]=useState('map'),[channel,Channel]=useState('auto')
   const [mode,Mode]=useState('Island'),[sel,select]=useState(empty),[snap,Snap]=useState(false),[amount,Amount]=useState(1)
   const mesh=list[part]||list[0],mat=mats(mesh)[mi]||mats(mesh)[0]
-  const available=Object.keys(slots).filter(k=>mat[k]?.image)
+  const available=mapsFor(mat)
   const slot=available.includes(key)?key:available[0]||'map',texture=mat[slot]
   const attrs=mesh.geometry.attributes
   const channels=Object.keys(attrs).filter(k=>/^uv\d*$/.test(k))
@@ -294,24 +297,63 @@ export function Editor({asset,index,editing,rev,record,notify,update,pick,childr
   const t=useMemo(()=>uv&&topology(mesh.geometry,uv),[mesh,uv,rev])
   const [,refresh]=React.useReducer(n=>n+1,0)
   const image=texture?.image
-  const island=useMemo(()=>editing && mode==='Island' && uv && sel.ids.size
-    ? new IslandTransform(uv,sel.ids,image?.width||1024,image?.height||1024,texture?.flipY)
-    : null,[editing,mode,uv,sel,image,texture])
+  const canDrag=editing&&mode==='Island'&&!!uv
+  const island=useMemo(()=>{
+    if(!canDrag||!sel.ids.size)return null
+    // A pick may change mesh and start a gesture in the same pointer event.
+    if(sel.basis?.uv===uv&&sel.texture===texture)return sel.basis
+    return new IslandTransform(uv,sel.ids,image?.width||1024,image?.height||1024,texture?.flipY)
+  },[canDrag,uv,sel,image,texture])
   // Undoing a command from a prior selection invalidates this selection's basis.
   useLayoutEffect(()=>{
-    if(island && island.version!==uv.version) select(s=>({...s}))
+    if(island && island.version!==uv.version) select(s=>({...s,basis:null}))
   },[rev,island,uv])
   function choose(i){setPart(i);setMi(0);setKey('map');Channel('auto');select(empty())}
   useEffect(()=>choose(0),[index])
-  useEffect(()=>{select(empty())},[uv,mode,mesh,editing])
-  useEffect(()=>{
-    if(!pick)return
-    const i=list.findIndex(m=>m.geometry===pick.object.geometry)
+  useLayoutEffect(()=>{
+    if(!canDrag)setDrag3D(false)
+    select(s=>canDrag&&s.basis?.uv===uv?s:empty())
+  },[uv,mode,mesh,editing,canDrag,setDrag3D])
+  function pick(hit,extend){
+    const i=list.findIndex(m=>m.geometry===hit.object.geometry)
     if(i<0)return
-    choose(i)
-    setMi(pick.face.materialIndex||0)
-    if(editing&&list[i]===mesh&&t)select({ids:t.island(pick.faceIndex),edge:[]})
-  },[pick])
+    const target=list[i],materialIndex=hit.face.materialIndex||0
+    // Keep the active map and its pixel grid when extending a selection
+    // across material groups that share the same mesh and UV buffer.
+    if(target===mesh&&island){
+      const hitIds=t.island(hit.faceIndex)
+      if([...hitIds].every(id=>sel.ids.has(id)))return {graph:t,basis:island}
+    }
+    const add=extend&&target===mesh&&!!island
+    const keepMap=add||(target===mesh&&materialIndex===mi)
+    if(!keepMap){choose(i);setMi(materialIndex)}
+    if(!editing||mode!=='Island')return
+    const targetMat=mats(target)[materialIndex]||mats(target)[0]
+    const map=keepMap?texture:targetMat[mapsFor(targetMat)[0]||'map']
+    const coords=keepMap?uv:target.geometry.attributes[attrName(map?.channel)]
+    if(!coords)return
+    const graph=keepMap?t:topology(target.geometry,coords)
+    const hitIds=graph.island(hit.faceIndex)
+    const ids=add?new Set([...sel.ids,...hitIds]):hitIds
+    const basis=new IslandTransform(coords,ids,map?.image?.width||1024,map?.image?.height||1024,map?.flipY)
+    select({ids,edge:[],basis,texture:map})
+    return {graph,basis}
+  }
+  function startDrag(hit,extend){
+    const selected=pick(hit,extend)
+    if(!selected)return
+    const gesture=surfaceDrag(hit,selected.graph,selected.basis,snap)
+    return {
+      move(caster){
+        if(gesture.move(caster)){refresh();update()}
+      },
+      finish(cancel){
+        const command=gesture.finish(cancel)
+        if(command)record(command)
+        if(cancel){refresh();update()}
+      }
+    }
+  }
   function commit(before){
     const after=uv.array.slice()
     const set=data=>{uv.array.set(data);uv.needsUpdate=true}
@@ -336,7 +378,8 @@ export function Editor({asset,index,editing,rev,record,notify,update,pick,childr
   }
   return <>
     <div className="editwork">
-      {React.cloneElement(children,{selection})}
+      {React.cloneElement(children,{selection,onPick:pick,onTextureDrag:canDrag&&drag3D?startDrag:null,
+        stopTextureDrag:()=>setDrag3D(false)})}
       <Atlas {...{mesh,texture,t,uv,sel,select,mode,snap,commit,update,rev,editing,island,record,refresh}}/>
     </div>
     <aside className="inspector">
@@ -350,9 +393,10 @@ export function Editor({asset,index,editing,rev,record,notify,update,pick,childr
       {editing?(uv?<><div className="section">
         <h3>Selection</h3>
         <div className="seg">{['Vertex','Edge','Island'].map(v=><button key={v} className={mode===v?'active':''} onClick={()=>Mode(v)}>{v}</button>)}</div>
+        {canDrag&&<Switch value={drag3D} set={setDrag3D}>Drag texture in 3D</Switch>}
         <Switch value={snap} set={Snap}>Snap to pixels</Switch>
         <button className="wide" onClick={()=>select({ids:new Set(Array.from({length:uv.count},(_,i)=>i)),edge:[]})}><SelectionAll/>Select all</button>
-        <p>{sel.ids.size?sel.ids.size+' vertices selected':'Drag on the atlas to edit. Shift adds to the selection. Right-drag to pan.'}</p>
+        <p>{sel.ids.size?sel.ids.size+' vertices selected':drag3D?'Drag on the model to move its texture. Shift-click adds islands. Esc cancels a drag.':'Drag on the atlas to edit. Shift adds to the selection. Right-drag to pan.'}</p>
       </div>
       <div className="section">
         <h3>Transform</h3>

@@ -57,7 +57,8 @@ function ExportPanel({asset,index,notify,busy,setBusy}){
 function App(){
   const [asset,setAsset]=useState(),[tab,Tab]=useState(2),[menu,Menu]=useState(''),[msg,Msg]=useState(''),[busy,Busy]=useState('Opening sample…')
   const [index,Index]=useState(2),[left,Left]=useState(0),[link,Link]=useState(true),[wa,Wa]=useState(false),[wb,Wb]=useState(true),[we,We]=useState(false)
-  const [rev,Rev]=useState(0),[distance,Distance]=useState(2),[pick,Pick]=useState(),[dialog,Dialog]=useState(''),[drag,Drag]=useState(false)
+  const [rev,Rev]=useState(0),[distance,Distance]=useState(2),[dialog,Dialog]=useState(''),[drag,Drag]=useState(false)
+  const [drag3D,setDrag3D]=useState(false)
   const views=useRef({linked:true}).current,file=useRef(),timer=useRef(),history=useRef({past:[],future:[]}).current
   const picker=()=>file.current.click()
   views.linked=link
@@ -92,7 +93,7 @@ function App(){
     try{
       const data=await (files?readAsset(files):demoAsset())
       history.past.length=history.future.length=0
-      Left(0);Index(data.variants.length-1);setAsset(data);Pick();Distance(2)
+      Left(0);Index(data.variants.length-1);setAsset(data);setDrag3D(false);Distance(2)
       Tab(data.variants.length>1?2:0);update()
       if(files)notify(data.variants.length+' detail level'+(data.variants.length>1?'s':'')+' loaded')
     }catch(e){notify('Could not open model. '+e.message)}finally{Busy('')}
@@ -121,7 +122,6 @@ function App(){
     View:[...tabs.map((t,i)=>[t,()=>Tab(i)]),['Frame model',reset],['Controls & formats',()=>Dialog('help')]]
   }
   const state={asset,rev,views}
-  const active=i=>{Index(i);Pick()}
   return <main onDragOver={e=>{e.preventDefault();Drag(true)}} onDragLeave={e=>{if(!e.relatedTarget)Drag(false)}} onDrop={e=>{e.preventDefault();Drag(false);if(!busy)load([...e.dataTransfer.files])}} onPointerDown={()=>Menu('')}>
     <input hidden ref={file} type="file" multiple accept=".glb,.fbx,.png,.jpg,.jpeg,.webp,.bmp,.tga" onChange={e=>{if(e.target.files.length)load([...e.target.files]);e.target.value=''}}/>
     <header>
@@ -140,7 +140,7 @@ function App(){
         {tab!==2&&<button className="export-shortcut" onClick={()=>Tab(2)}><DownloadSimple/>Export</button>}
       </div>
     </header>
-    <div className="tabs">{tabs.map((t,i)=><button key={i} className={tab===i?'current':''} onClick={()=>{Tab(i);Distance(2);Pick()}}>{t}</button>)}</div>
+    <div className="tabs">{tabs.map((t,i)=><button key={i} className={tab===i?'current':''} onClick={()=>{Tab(i);Distance(2)}}>{t}</button>)}</div>
     {asset?<div className="workspace">
       {tab===2?<><div className="compare">
         <div className="bar">
@@ -148,22 +148,23 @@ function App(){
         </div>
         <div className="pair">
           <Viewport {...state} slot="a" index={left} choose={Left} wire={wa} setWire={Wa}/>
-          <Viewport {...state} slot="b" index={index} choose={active} wire={wb} setWire={Wb}/>
+          <Viewport {...state} slot="b" index={index} choose={Index} wire={wb} setWire={Wb}/>
         </div>
         <div className="lower">
-          <Filmstrip {...state} index={index} choose={active}/>
+          <Filmstrip {...state} index={index} choose={Index}/>
           <div className="distance"><label htmlFor="distance">Preview distance</label>
           <div><input id="distance" type="range" min="-1" max="3" step=".02" value={Math.log2(distance)} onChange={e=>changeDistance(2**+e.target.value)}/>
           <div>{[.5,1,2,4,8].map(n=><button key={n} onClick={()=>changeDistance(n)}>{n/2}×</button>)}</div></div></div>
         </div>
       </div>
       <ExportPanel {...{asset,index,notify,busy}} setBusy={Busy}/>
-      </>:<Editor {...{asset,index,rev,record,notify,update:()=>views.edit?.render(),pick}} editing={tab===1}>
-        <Viewport {...state} slot="edit" index={index} choose={active} wire={we} setWire={We} onPick={Pick}/>
+      </>:<Editor {...{asset,index,rev,record,notify,update:()=>views.edit?.render(),drag3D,setDrag3D}} editing={tab===1}>
+        <Viewport {...state} slot="edit" index={index} choose={Index} wire={we} setWire={We}/>
       </Editor>}
     </div>:<div className="empty"><button className="primary" onClick={picker}>Open GLB or FBX</button></div>}
     <footer><span><Circle weight="fill"/>Live preview</span>
-      <span><MouseSimple/>Orbit (LMB)</span><span><MouseSimple/>Zoom (Wheel)</span><span><MouseSimple/>Pan (RMB)</span>
+      {tab===1&&drag3D?<><span><MouseSimple/>Drag texture (LMB)</span><span><MouseSimple/>Orbit (Alt + LMB)</span></>:<span><MouseSimple/>Orbit (LMB)</span>}
+      <span><MouseSimple/>Zoom (Wheel)</span><span><MouseSimple/>Pan (RMB)</span>
       <button onClick={()=>Dialog('help')}>Controls &amp; formats</button>
     </footer>
     {msg&&<button className="toast" onClick={()=>Msg('')}>{msg}<X/></button>}

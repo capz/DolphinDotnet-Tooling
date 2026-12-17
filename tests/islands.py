@@ -8,6 +8,8 @@ from playwright.sync_api import sync_playwright, expect
 
 root = Path(__file__).resolve().parents[1]
 web = root / 'release/TexelDolphin/web'
+if len(sys.argv)>2:
+    web = Path(sys.argv[2]).resolve()
 captures = Path(sys.argv[1]) if len(sys.argv)>1 else None
 if captures:
     captures.mkdir(parents=True, exist_ok=True)
@@ -48,6 +50,75 @@ def check_attributes(before, after, scale, degrees):
         pivot = complex(cx,cy)
         expected = pivot + (complex(*a)-pivot) * rot
         assert abs(complex(*b)-expected) < 1e-6
+
+def check_translation(before,after,count):
+    deltas=[]
+    for a,b in zip(before,after,strict=True):
+        assert a['POSITION']==b['POSITION']
+        for (u,v),(x,y) in zip(a['TEXCOORD_0'],b['TEXCOORD_0'],strict=True):
+            if (u,v)!=(x,y):
+                deltas.append((x-u,y-v))
+    assert len(deltas)==count,len(deltas)
+    assert all(math.dist(delta,deltas[0])<1e-6 for delta in deltas)
+    return deltas[0]
+
+def check_surface(page,before,capture,live_view):
+    switch=page.get_by_role('switch',name='Drag texture in 3D')
+    expect(switch).not_to_be_checked()
+    box=page.locator('.island-box')
+    # Start on a different mesh. A single click must resolve the new UVs.
+    page.get_by_role('combobox',name='Mesh',exact=True).select_option(index=1)
+    switch.check()
+    expect(page.locator('footer')).to_contain_text('Orbit (Alt + LMB)')
+    grille=(154,590)
+    page.mouse.click(*grille)
+    page.get_by_text('66 vertices selected').wait_for()
+    start=center(box)
+    capture('drag-3d-before')
+    original=live_view()
+    def move():
+        page.mouse.move(*grille)
+        page.mouse.down()
+        page.mouse.move(132,577,steps=4)
+    move()
+    shifted=center(box)
+    assert shifted[0]>start[0]+10 and shifted[1]>start[1]+4
+    assert live_view()!=original
+    page.mouse.up()
+    capture('drag-3d-after')
+    page.keyboard.press('Control+z')
+    assert math.dist(center(box),start)<.1
+    assert live_view()==original
+    page.keyboard.press('Control+y')
+    assert math.dist(center(box),shifted)<.1
+    du,dv=check_translation(before,save_attributes(page),66)
+    assert du>0 and dv>0
+    page.keyboard.press('Control+z')
+    move()
+    page.keyboard.press('Escape')
+    page.mouse.up()
+    assert math.dist(center(box),start)<.1
+    assert save_attributes(page)==before
+    page.keyboard.down('Shift')
+    page.mouse.click(320,544)
+    page.keyboard.up('Shift')
+    page.get_by_text('122 vertices selected').wait_for()
+    page.get_by_role('switch',name='Snap to pixels').check()
+    move()
+    page.mouse.up()
+    delta=check_translation(before,save_attributes(page),122)
+    assert all(abs(n*2048-round(n*2048))<.001 for n in delta)
+    page.keyboard.press('Control+z')
+    page.keyboard.down('Alt')
+    move()
+    page.mouse.up()
+    page.keyboard.up('Alt')
+    assert save_attributes(page)==before
+    page.get_by_title('Frame model',exact=True).click()
+    page.get_by_title('Orbit with left mouse').click()
+    expect(switch).not_to_be_checked()
+    page.get_by_role('switch',name='Snap to pixels').uncheck()
+    print('Live 3D drag, cross-mesh pick, saved UVs, group snapping, undo, cancel and camera controls passed',flush=True)
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path='/usr/bin/chromium',
@@ -158,12 +229,14 @@ with sync_playwright() as pw:
     page.mouse.click(cx,cy)
     page.get_by_text('66 vertices selected').wait_for()
     print('Shift selection, group pivot, history and re-selection passed',flush=True)
+    check_surface(page,before,capture,live_view)
     page.set_viewport_size({'width':1120,'height':720})
     angle.scroll_into_view_if_needed()
     expect(angle).to_be_in_viewport()
     expect(scale).to_be_in_viewport()
     capture('uv-compact')
     page.get_by_role('button',name='Edge',exact=True).click()
+    expect(page.get_by_role('switch',name='Drag texture in 3D')).to_have_count(0)
     expect(box).to_have_count(0)
     page.get_by_role('button',name='Vertex',exact=True).click()
     expect(box).to_have_count(0)

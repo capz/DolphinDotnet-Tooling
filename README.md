@@ -14,6 +14,7 @@ TexelDolphin is a Windows x64 editor for UV maps and embedded textures, with nat
 - **LOD Compare** shows a reference on the left and the editable level on the right. Pick the right viewport's LOD using the filmstrip. Toggle camera linking, wireframe or drag mode independently. Left drag orbits, right drag pans and the wheel zooms. The bottom slider scales the preview distance relative to the starting view. It does not configure game switching distances.
 - **Texture** lets you select a mesh by clicking the model or choosing a name. Choose a material and map. Set dimensions, check aspect lock, choose Smooth or Nearest and click Apply resize. Linked edits affect all meshes that reference that texture in the same map slot. Disable the switch to edit just this mesh. Save PNG extracts the selected image. Replace image accepts PNG, JPEG or WebP.
 - **UV Editor** works on an existing UV set. Select an island, edge or vertex and drag. Shift-click to add to the selection. Right-drag pans the atlas. Scroll zooms. Select all enables whole-map transforms. Use the U and V controls to nudge by pixels. Positive V follows the source UV convention.
+- **Drag texture in 3D** is available in **UV Editor → Island**. Turn it on and left-drag a detail directly on the model. The texture follows the pointer while the UV outline moves the opposite way on the atlas. Shift-click to add islands on the same mesh and drag any one of them to move the group. Enable **Snap to pixels** for whole-pixel steps.
 - **Island transforms** use the center of the initial selection bounds. Drag any corner to scale both axes uniformly. Drag the circular handle to rotate clockwise or counterclockwise. Hold Shift while rotating for 15° increments. Multiple selected islands move, scale and rotate together. The 3D view updates while you drag. Escape cancels a drag.
 - **Exact values** are available under Transform in Island mode. Type a positive percentage in Uniform scale or degrees in Rotation and press Enter. Positive angles turn clockwise in the atlas. The values refer to the current selection. Enter 100% and 0° to restore the starting size and orientation while keeping any translation. Selecting a different set establishes a new starting point. Use Ctrl+Z and Ctrl+Y to undo or redo edits. Each drag counts as one of up to 25 commands per open document.
 - **Stitch edge** aligns the endpoints of a split edge with its matching edge. Choose Edge and click the split you want to move. Inspect the result, especially on mirrored or overlapping charts.
@@ -35,6 +36,12 @@ Correction needs an untransformed atlas with UVs inside 0–1 and a source up to
 ### Editing a UV island
 
 [Selected island](docs/uv.png) · [75% scale and 30° rotation](docs/uv-transformed.png) · [Compact window](docs/uv-compact.png)
+
+[Before dragging the grille in 3D](docs/drag-3d-before.png) · [After dragging up and left](docs/drag-3d-after.png)
+
+The 3D tool starts off so you can orbit normally. With it on, use Alt + left drag to orbit, right drag to pan and the wheel to zoom. Clicking the Pan or Orbit toolbar button switches back to camera control. Press Esc during a drag to cancel or Ctrl+Z after releasing to undo.
+
+The pointer follows the triangles of the grabbed island. Outside that island, the drag continues along the last triangle’s plane. Only the selected UVs change. The geometry and image stay fixed. Moving an island across another part of the atlas can expose unrelated artwork or create a seam. Check the live preview before saving.
 
 ## Scope of this build
 
