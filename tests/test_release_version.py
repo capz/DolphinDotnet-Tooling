@@ -2,7 +2,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from tools.release_version import choose, reserve
+from tools.release_version import choose, merged_pr_for_push, reserve
 
 REPO = 'capz/TexelDolphin'
 
@@ -18,6 +18,23 @@ def tag(version, commit='b'):
 
 
 class VersionTests(unittest.TestCase):
+    @patch('tools.release_version.time.sleep')
+    @patch('tools.release_version.api')
+    def test_push_resolves_the_exact_merged_pr_after_indexing(self, api, sleep):
+        pr = dict(merged('Add camera'), number=17, merged_at='2026-01-01')
+        api.side_effect = [[], [dict(pr, merged_at=None), pr], pr]
+        self.assertEqual(merged_pr_for_push(REPO, 'a' * 40), pr)
+        api.assert_called_with('repos/capz/TexelDolphin/pulls/17')
+        sleep.assert_called_once()
+
+    @patch('tools.release_version.time.sleep')
+    @patch('tools.release_version.api')
+    def test_direct_push_or_unrelated_merge_is_skipped(self, api, sleep):
+        pr = dict(merged('Fix camera'), number=17, merged_at='2026-01-01')
+        api.return_value = [dict(pr, merged_at=None), dict(pr, base={'ref': 'dev'}),
+                            dict(pr, merge_commit_sha='b' * 40)]
+        self.assertIsNone(merged_pr_for_push(REPO, 'a' * 40))
+
     def test_feature_releases_reset_fixes(self):
         self.assertEqual(choose([], merged('Add TexelDolphin for Windows')), ('0.2.0', False))
         for title in ['feat(uv): rotate', 'Support another file format', 'refactor!: change API']:
