@@ -25,6 +25,7 @@ jobs:
       version: ${{ steps.tag.outputs.version }}
       sha: ${{ steps.tag.outputs.sha }}
       pr: ${{ steps.tag.outputs.pr }}
+      published: ${{ steps.recover.outputs.published }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,10 +37,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/release_version.py
+      - id: recover
+        name: Repair the checksum without replacing a published EXE
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          if ! gh api "repos/$GH_REPO/releases/tags/$VERSION" > release.json; then
+            exit 0  # No published release yet. Continue to the build.
+          fi
+          if [[ $(jq -r .draft release.json) == true ]]; then exit 0; fi
+          exe="TexelDolphin-$VERSION-win-x64.exe"
+          digest=$(jq -er --arg name "$exe" '.assets[] | select(.name == $name) | .digest' release.json)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "${digest#sha256:}" "$exe" > SHA256SUMS.txt
+          checksum="sha256:$(sha256sum SHA256SUMS.txt | cut -d' ' -f1)"
+          if ! jq -e --arg hash "$checksum" '.assets[] | select(.name == "SHA256SUMS.txt" and .digest == $hash)' release.json >/dev/null; then
+            gh release upload "$VERSION" --clobber SHA256SUMS.txt
+          fi
+          echo 'published=true' >> "$GITHUB_OUTPUT"
 
   build:
     needs: version
-    if: needs.version.outputs.version != ''
+    if: needs.version.outputs.version != '' && needs.version.outputs.published != 'true'
     uses: ./.github/workflows/windows.yml
     with:
       version: ${{ needs.version.outputs.version }}
