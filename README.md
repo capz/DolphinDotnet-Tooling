@@ -1,2 +1,63 @@
 # TexelDolphin
-A UV editor for DolphinDotnet Gamecube SDK 
+
+TexelDolphin is a Windows x64 editor for UV maps and embedded textures, with native model export for the DolphinDotNet GameCube SDK. The Windows build includes the DolphinDotNet asset compiler. The single-file HTML preview supports editing and GLB export. Use the Windows executable for .dndmodel compilation.
+
+## Start
+
+1. Download the `TexelDolphin-0.x.y-win-x64.exe` asset from [GitHub Releases](https://github.com/capz/TexelDolphin/releases/latest) and run it on Windows 10 or 11 x64. The unsigned executable extracts its bundled files on first launch. If using the development ZIP instead, extract the whole folder and launch `TexelDolphin.exe` inside it.
+2. The package includes .NET 8. It needs a working WebGL 2 driver and the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normally present on current Windows. Use a display of at least 960 × 660 logical pixels.
+3. Try the radio, then press Ctrl+O or drop your own GLB or FBX. Include referenced PNG or JPEG files in the same selection for an FBX with external textures. Use unique filenames.
+4. Save an editable copy with Ctrl+S. Use Ctrl+E to export one file per level. Keep the original file. The editor reconstructs a new scene and does not preserve every authoring feature.
+
+## Tools
+
+- **LOD Compare** shows a reference on the left and the editable level on the right. Pick the right viewport's LOD using the filmstrip. Toggle camera linking, wireframe or drag mode independently. Left drag orbits, right drag pans and the wheel zooms. The bottom slider scales the preview distance relative to the starting view. It does not configure game switching distances.
+- **Texture** lets you select a mesh by clicking the model or choosing a name. Choose a material and map. Set dimensions, check aspect lock, choose Smooth or Nearest and click Apply resize. Linked edits affect all meshes that reference that texture in the same map slot. Disable the switch to edit just this mesh. Save PNG extracts the selected image. Replace image accepts PNG, JPEG or WebP.
+- **UV Editor** works on an existing UV set. Select an island, edge or vertex and drag. Shift-click to add to the selection. Right-drag pans the atlas. Scroll zooms. Select all enables whole-map transforms. Use the U and V controls to nudge by pixels. Positive V follows the source UV convention.
+- **Island transforms** use the center of the initial selection bounds. Drag any corner to scale both axes uniformly. Drag the circular handle to rotate clockwise or counterclockwise. Hold Shift while rotating for 15° increments. Multiple selected islands move, scale and rotate together. The 3D view updates while you drag. Escape cancels a drag.
+- **Exact values** are available under Transform in Island mode. Type a positive percentage in Uniform scale or degrees in Rotation and press Enter. Positive angles turn clockwise in the atlas. The values refer to the current selection. Enter 100% and 0° to restore the starting size and orientation while keeping any translation. Selecting a different set establishes a new starting point. Use Ctrl+Z and Ctrl+Y to undo or redo edits. Each drag counts as one of up to 25 commands per open document.
+- **Stitch edge** aligns the endpoints of a split edge with its matching edge. Choose Edge and click the split you want to move. Inspect the result, especially on mirrored or overlapping charts.
+- **Seam padding** copies edge colors into unused pixels before smooth downsizing and after resizing. For tightly packed atlases, inspect the result at multiple distances. For transformed or repeating UVs outside the atlas disable padding. The tool preserves normalized UVs when resizing. It does not repaint textures to follow moved islands or reconnect broken normals. Changing coordinates can introduce new seams. Save a full-size copy before reducing images and resize from that master each time.
+- **DolphinDotNet** creates a fresh directory containing a .dndmodel per selected level and Export.txt. Choose 256 px and two mip levels as a starting point for props. Check the report for the package and texture memory estimate. If the material uses unsupported PBR effects, inspect the effect of diffuse approximation in game before accepting it. It may discard normal and metallic shading. Compilation failures leave existing exports in place.
+- **glTF 2.0** writes embedded GLB. The export panel creates one GLB per LOD, zipped together for multiple levels. File → Save GLB copy keeps all variants in a single document at their edited sizes. Some viewers show these groups simultaneously. The editor does not write FBX.
+
+### Editing a UV island
+
+[Selected island](docs/uv.png) · [75% scale and 30° rotation](docs/uv-transformed.png) · [Compact window](docs/uv-compact.png)
+
+## Scope of this build
+
+The reference radio is an original generated sample with three different meshes. It is assembled on open and can be saved as GLB. The included FBX sample was prepared with Blender from that geometry. Real assets use the same editors. The LOD detector understands FBX LodGroup child order and node names such as Body_LOD0. Unnumbered meshes outside such groups are shared. Numbered groups with the same ordinal are combined. Check nested and partially named hierarchies. FBX import uses Three.js, which has limited handling of constraints, layered materials, nonstandard axes and animation. Verify scale, poses and UV orientation. FBX embedded PNG and JPEG are the tested workflow. No Draco or KTX2 decoders are bundled.
+
+GLB export is a scene conversion. Unrecognized glTF extensions, exact interpolation, tangents after UV transforms, multi-material UV transforms and original image encoding may differ. The canvas displays raw UVs. Texture transforms can change the sampled region. A material that packs several channels into one texture may require updating several slots. Live preview is a desktop renderer in the rest pose. It is not a GX emulator. For animation, validate the exported clips in the target application.
+
+## Automatic Windows releases
+
+Every pull request merged into `main` gets one GitHub Release built from the merge commit. Closing an unmerged PR or pushing a commit directly does not publish a release. The Windows build also runs on proposed PRs without publishing. On Windows the check launches the single EXE in an empty directory and compiles a texture using the bundled DolphinDotNet compiler.
+
+Release tags, executable names and Windows file versions follow `0.update.bugfix`. The development baseline is `0.1.1`. No version edit is needed in a PR.
+
+- New capabilities and breaking changes increment the middle number and reset the last number. For example, `0.2.3` becomes `0.3.0`.
+- Fixes, tests, documentation and maintenance increment only the last number. For example, `0.2.3` becomes `0.2.4`.
+- The workflow recognizes titles starting with `feat`, `feature`, `add`, `adds`, `implement`, `introduce`, `enable`, `support`, `new`, `enhance` or `redesign`, and breaking Conventional Commits such as `refactor!:`. Other titles default to a fix. Optional labels `feature`, `enhancement`, `breaking change` or `release:update` select an update. Labels `bug`, `bugfix` or `release:bugfix` select a fix. Update labels take precedence.
+
+The workflow reserves the version tag before building. It publishes only after the Windows check passes and all assets are uploaded. Each release includes SHA-256 checksums and the corresponding GPL compiler source. Rerun a failed workflow or use **Actions → Release TexelDolphin → Run workflow** on `main` with the merged PR number. A retry reuses its reserved version, and an existing published release stays intact.
+
+## Build and verification
+
+Use Node 22.12+ or 24, npm, .NET SDK 8 and Python 3.11+. For a Git checkout, place [DolphinDotNet](https://github.com/capz/DolphinDotNet) alongside TexelDolphin at `../DolphinDotNet`. The development source ZIP already includes the compiler sources from revision `9dcc4b6d111b109860be294820d0b14b21b8eced`, licensed GPL-2.0-only. The editor invokes the converter in a separate process.
+
+```sh
+# Run from the TexelDolphin directory.
+npm ci
+npm test
+npm run dev -- --host 127.0.0.1 --port 4173 --strictPort
+# From a second terminal in TexelDolphin, run in Bash with dotnet on PATH.
+bash tools/publish.sh ../DolphinDotNet
+```
+
+The packaged application starts from `release/TexelDolphin/TexelDolphin.exe`. The portable preview is `release/TexelDolphin-Preview.html`. For a local single-file release, run `npm run build` then `python3 tools/build_release.py ../DolphinDotNet 0.2.0` with the compiler Git checkout. Outputs are under `release/files/`. The React application runs offline from a WebView2 virtual host. The Vite preview has no desktop export bridge. Development only needs a loopback connection.
+
+For the scripted checks, install Python Playwright and Chromium. tests/capture.py reads the loopback preview. After publishing, run `python3 tests/islands.py` to exercise the packaged controls and compare saved GLB positions and UVs. Supply a screenshot directory as the first argument to capture the editor at two window sizes. tests/flows.py takes a scratch directory followed by optional model paths and runs against the packaged web files, intercepting export messages. tests/fixture.py uses Blender in background mode to convert the resulting radio.glb to an embedded FBX. Build tests/bridge/check.csproj to the same output directory as a Linux build of DolphinDotNet.Assets to process the captured JSON jobs with the real compiler. tests/host.sh takes a full DolphinDotNet checkout and an absolute output executable path. Run that executable with a storage root containing an sd directory and one or more sd:/file.dndmodel arguments.
+
+The host tests validate package parsing, construction of an instance and vertex access. For animated assets they advance the first clip. They do not measure graphics performance, test Windows dialogs, boot Dolphin or exercise a console. See the accompanying design and verification report.

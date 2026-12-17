@@ -1,0 +1,180 @@
+import React,{useEffect,useRef,useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {ArrowArcLeft,ArrowArcRight,CaretDown,CheckCircle,Circle,DownloadSimple,File,FolderOpen,LinkSimple,LinkSimpleBreak,MouseSimple,WarningCircle,X,Cube} from '@phosphor-icons/react'
+import '@fontsource-variable/inter/index.css'
+import './style.css'
+import {demoAsset,readAsset,exportFiles,outputNames,exportGlb,saveBlob,bridge} from './assets'
+import {Viewport,Filmstrip} from './Viewport'
+import {Editor,Dropdown,Switch} from './Editor'
+
+const tabs=['Texture','UV Editor','LOD Compare']
+const options=values=>values.map(v=>[v,v])
+function ExportPanel({asset,index,notify,busy,setBusy}){
+  const [format,Format]=useState(window.texelDolphinPreview?'glb':'dndmodel'),[limit,Limit]=useState(window.texelDolphinPreview?0:256),[mips,Mips]=useState(2),[all,All]=useState(true),[approximate,Approximate]=useState(false)
+  const ids=all?asset.variants.map((_,i)=>i):[index]
+  const names=outputNames(asset,ids,format),game=format==='dndmodel'
+  const count=ids.length+' model'+(ids.length>1?'s':'')
+  function chooseFormat(f){Format(f);Limit(f==='glb'?0:256)}
+  const materials=new Set(ids.flatMap(i=>asset.variants[i].list.flatMap(m=>m.material)))
+  const hasPBR=[...materials].some(m=>m.metalness>0||m.metalnessMap||m.normalMap||m.emissiveMap||m.aoMap||m.roughnessMap||m.emissive?.getHex())
+  const blocked=game&&hasPBR&&!approximate
+  async function run(){
+    if(!game||bridge){
+      setBusy('Preparing '+count+'…')
+      try{notify(await exportFiles(asset,ids,format,{limit:+limit,mips:+mips,approximate}))}
+      catch(e){notify(e.message)}finally{setBusy('')}
+    }else{
+      notify('DolphinDotNet compilation runs in TexelDolphin.exe on Windows. The browser preview can save GLB files.')
+    }
+  }
+  return <aside className="export inspector">
+    <div className="section">
+      <h2>Export models</h2>
+      {window.texelDolphinPreview&&<p>Preview edition · Open TexelDolphin.exe to compile DolphinDotNet models.</p>}
+      <Dropdown label="Target" value={format} values={[[ 'dndmodel','DolphinDotNet'],['glb','glTF 2.0']]} set={chooseFormat}/>
+      <Dropdown label="Format" value={format} values={[[ 'dndmodel','.dndmodel'],['glb','.glb']]} set={chooseFormat}/>
+    </div>
+    <div className="section">
+      <h3>Textures</h3>
+      <Dropdown label="Max size" value={limit} set={Limit} values={[...(game?[]:[[0,'Original']]),...[32,64,128,256,512,1024,...(game?[]:[2048,4096])].map(n=>[n,n+' px'])]}/>
+      {game?<Dropdown label="Mip levels" value={mips} set={Mips} values={[[0,'Full chain'],...options([1,2,3,4,5,6,7,8,9])]}/>:<div className="row">Images<span>Embedded</span></div>}
+      {game&&hasPBR&&<><Switch value={approximate} set={Approximate}>Approximate PBR</Switch><p>Use diffuse shading. Normal and metallic effects will be lost on the console.</p></>}
+    </div>
+    <div className="section">
+      <Switch value={all} set={All}>All LODs</Switch>
+    </div>
+    <div className="section outputs">
+      <h3>Output files</h3>
+      {names.map(n=><div key={n} title={n}><File/><span>{n}</span></div>)}
+    </div>
+    <div className="export-action">
+      <div className="ready">{blocked?<><WarningCircle/>Review materials</>:<><CheckCircle weight="fill"/>{count} ready</>}</div>
+      <button className="primary" onClick={run} disabled={busy||blocked}><DownloadSimple/>Export {count}</button>
+    </div>
+  </aside>
+}
+
+function App(){
+  const [asset,setAsset]=useState(),[tab,Tab]=useState(2),[menu,Menu]=useState(''),[msg,Msg]=useState(''),[busy,Busy]=useState('Opening sample…')
+  const [index,Index]=useState(2),[left,Left]=useState(0),[link,Link]=useState(true),[wa,Wa]=useState(false),[wb,Wb]=useState(true),[we,We]=useState(false)
+  const [rev,Rev]=useState(0),[distance,Distance]=useState(2),[pick,Pick]=useState(),[dialog,Dialog]=useState(''),[drag,Drag]=useState(false)
+  const views=useRef({linked:true}).current,file=useRef(),timer=useRef(),history=useRef({past:[],future:[]}).current
+  const picker=()=>file.current.click()
+  views.linked=link
+  const update=()=>Rev(v=>v+1)
+  function notify(s){clearTimeout(timer.current);Msg(s);timer.current=setTimeout(()=>Msg(''),7000)}
+  function reset(){
+    for(const k of ['a','b','edit'])views[k]?.reset()
+    Distance(2)
+  }
+  function changeDistance(value){
+    const ratio=value/distance
+    if(views.a)views.a.zoom(ratio)
+    if(!views.linked)views.b?.zoom(ratio)
+    Distance(value)
+  }
+  function undo(){
+    const command=history.past.pop()
+    if(command){command.undo();history.future.push(command);update()}
+  }
+  function redo(){
+    const command=history.future.pop()
+    if(command){command.redo();history.past.push(command);update()}
+  }
+  function record(command){
+    command.redo();history.past.push(command);history.future.length=0
+    if(history.past.length>25)history.past.shift()
+    update()
+  }
+  async function load(files){
+    if(asset&&history.past.length&&!window.confirm('Discard the current edits and open a different model?'))return
+    Busy('Opening model…');Msg('')
+    try{
+      const data=await (files?readAsset(files):demoAsset())
+      history.past.length=history.future.length=0
+      Left(0);Index(data.variants.length-1);setAsset(data);Pick();Distance(2)
+      Tab(data.variants.length>1?2:0);update()
+      if(files)notify(data.variants.length+' detail level'+(data.variants.length>1?'s':'')+' loaded')
+    }catch(e){notify('Could not open model. '+e.message)}finally{Busy('')}
+  }
+  useEffect(()=>{load()},[])
+  useEffect(()=>{
+    const key=e=>{
+      if(e.key==='Escape'){Menu('');Dialog('');Msg('')}
+      if(e.defaultPrevented||!(e.ctrlKey||e.metaKey)||e.target.matches('input,select')||busy)return
+      const k=e.key.toLowerCase(),fn={o:picker,z:e.shiftKey?redo:undo,y:redo,s:save,e:()=>Tab(2)}[k]
+      if(fn){e.preventDefault();fn()}
+    }
+    const before=e=>{if(history.past.length){e.preventDefault();e.returnValue=true}}
+    window.addEventListener('keydown',key);window.addEventListener('beforeunload',before)
+    return ()=>{window.removeEventListener('keydown',key);window.removeEventListener('beforeunload',before)}
+  })
+  async function save(){
+    if(!asset)return
+    Busy('Embedding textures…')
+    try{saveBlob(await exportGlb(asset),asset.stem+'_edited.glb');notify('All detail levels saved in one GLB.')}
+    catch(e){notify(e.message)}finally{Busy('')}
+  }
+  const menus={
+    File:[['Open model…',picker,'Ctrl O'],['Save GLB copy',save,'Ctrl S'],['Export models',()=>Tab(2),'Ctrl E'],['Open sample',()=>load()]],
+    Edit:[['Undo',undo,'Ctrl Z'],['Redo',redo,'Ctrl Y']],
+    View:[...tabs.map((t,i)=>[t,()=>Tab(i)]),['Frame model',reset],['Controls & formats',()=>Dialog('help')]]
+  }
+  const state={asset,rev,views}
+  const active=i=>{Index(i);Pick()}
+  return <main onDragOver={e=>{e.preventDefault();Drag(true)}} onDragLeave={e=>{if(!e.relatedTarget)Drag(false)}} onDrop={e=>{e.preventDefault();Drag(false);if(!busy)load([...e.dataTransfer.files])}} onPointerDown={()=>Menu('')}>
+    <input hidden ref={file} type="file" multiple accept=".glb,.fbx,.png,.jpg,.jpeg,.webp,.bmp,.tga" onChange={e=>{if(e.target.files.length)load([...e.target.files]);e.target.value=''}}/>
+    <header>
+      <div className="brand"><Cube weight="fill"/>TexelDolphin</div>
+      <nav onPointerDown={e=>e.stopPropagation()}>
+      {Object.entries(menus).map(([k,items])=><div key={k}>
+        <button className={menu===k?'opened':''} onClick={()=>Menu(menu===k?'':k)}>{k}{k==='View'&&<CaretDown/>}</button>
+        {menu===k&&<div className="menu">{items.map(([name,fn,shortcut])=><button key={name} onClick={()=>{Menu('');fn()}}>{name}<small>{shortcut}</small></button>)}</div>}
+      </div>)}
+      </nav>
+      <button className="filename" title="Open a GLB or FBX file (Ctrl+O)" onClick={picker}><File/><span>{asset?.name||'Open model…'}{history.past.length?' *':''}</span></button>
+      <div className="tools">
+        <button onClick={picker} title="Open model"><FolderOpen/></button>
+        <button onClick={undo} title="Undo" disabled={!history.past.length}><ArrowArcLeft/></button>
+        <button onClick={redo} title="Redo" disabled={!history.future.length}><ArrowArcRight/></button>
+        {tab!==2&&<button className="export-shortcut" onClick={()=>Tab(2)}><DownloadSimple/>Export</button>}
+      </div>
+    </header>
+    <div className="tabs">{tabs.map((t,i)=><button key={i} className={tab===i?'current':''} onClick={()=>{Tab(i);Distance(2);Pick()}}>{t}</button>)}</div>
+    {asset?<div className="workspace">
+      {tab===2?<><div className="compare">
+        <div className="bar">
+          <Switch value={link} set={v=>{if(v)views.b?.copy(views.a);Link(v)}}>{link?<LinkSimple/>:<LinkSimpleBreak/>}Link cameras</Switch>
+        </div>
+        <div className="pair">
+          <Viewport {...state} slot="a" index={left} choose={Left} wire={wa} setWire={Wa}/>
+          <Viewport {...state} slot="b" index={index} choose={active} wire={wb} setWire={Wb}/>
+        </div>
+        <div className="lower">
+          <Filmstrip {...state} index={index} choose={active}/>
+          <div className="distance"><label htmlFor="distance">Preview distance</label>
+          <div><input id="distance" type="range" min="-1" max="3" step=".02" value={Math.log2(distance)} onChange={e=>changeDistance(2**+e.target.value)}/>
+          <div>{[.5,1,2,4,8].map(n=><button key={n} onClick={()=>changeDistance(n)}>{n/2}×</button>)}</div></div></div>
+        </div>
+      </div>
+      <ExportPanel {...{asset,index,notify,busy}} setBusy={Busy}/>
+      </>:<Editor {...{asset,index,rev,record,notify,update:()=>views.edit?.render(),pick}} editing={tab===1}>
+        <Viewport {...state} slot="edit" index={index} choose={active} wire={we} setWire={We} onPick={Pick}/>
+      </Editor>}
+    </div>:<div className="empty"><button className="primary" onClick={picker}>Open GLB or FBX</button></div>}
+    <footer><span><Circle weight="fill"/>Live preview</span>
+      <span><MouseSimple/>Orbit (LMB)</span><span><MouseSimple/>Zoom (Wheel)</span><span><MouseSimple/>Pan (RMB)</span>
+      <button onClick={()=>Dialog('help')}>Controls &amp; formats</button>
+    </footer>
+    {msg&&<button className="toast" onClick={()=>Msg('')}>{msg}<X/></button>}
+    {dialog&&<div className="scrim" onClick={()=>Dialog('')}><section className="modal" onClick={e=>e.stopPropagation()}>
+      <h2>Working in TexelDolphin<button onClick={()=>Dialog('')}><X/></button></h2>
+      <p>Drop a GLB with embedded images or an FBX with its texture files. The loader groups authored LODs and names such as Body_LOD0. Unnumbered parts stay visible at every level.</p>
+      <p>Select the right-hand model to edit it in Texture or UV Editor. Click a mesh to target it. Drag on the atlas to change UVs, then check the seam in 3D. A resize keeps UV coordinates fixed. Padding extends island colors into empty texels.</p>
+      <p>Ctrl+S downloads an embedded GLB copy with all levels. LOD Compare exports separate files. The Windows edition uses DolphinDotNet’s asset compiler. Verify memory use and materials in your game.</p>
+      <p>FBX is an import format. Save the original for constraints, animation curves and other authoring features that GLB may omit.</p>
+    </section></div>}
+    {(busy||drag)&&<div className="scrim">{drag?'Drop your model and textures':busy}</div>}
+  </main>
+}
+createRoot(document.getElementById('root')).render(<App/>)

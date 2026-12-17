@@ -1,0 +1,176 @@
+import * as T from 'three'
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+import {FBXLoader} from 'three/addons/loaders/FBXLoader.js'
+import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
+import {clone} from 'three/addons/utils/SkeletonUtils.js'
+import {zipSync} from 'fflate'
+import {makeDemo} from './demo'
+
+export const slots={map:'Base color',normalMap:'Normal',roughnessMap:'Roughness',metalnessMap:'Metallic',aoMap:'Occlusion',emissiveMap:'Emission',alphaMap:'Alpha'}
+export const bridge=window.chrome?.webview
+const basename=s=>s.split(/[\\/]/).pop()
+export function indexScene(root,name,clips=[],demo=false){
+  root.updateMatrixWorld(true)
+  const meshes=[],levels=new Map(),explicit=new Map(),common=[]
+  root.traverse(node=>{
+    if(node.userData.lodOrder)node.userData.lodOrder.forEach((id,i)=>{
+      const child=node.children.find(c=>c.ID===id)
+      if(child)explicit.set(child,i)
+    })
+  })
+  root.traverse(m=>{
+    if(!m.isMesh)return
+    m.geometry=m.geometry.clone()
+    // UV editing requires mutable float attributes, including normalized and interleaved accessors.
+    for(const [key,a] of Object.entries(m.geometry.attributes)){
+      if(!/^uv\d*$/.test(key))continue
+      const data=new Float32Array(a.count*2)
+      for(let i=0;i<a.count;i++){data[i*2]=a.getX(i);data[i*2+1]=a.getY(i)}
+      m.geometry.setAttribute(key,new T.BufferAttribute(data,2))
+    }
+    const ids=[]
+    for(let o=m;o;o=o.parent){
+      if(explicit.has(o)){ids.unshift(explicit.get(o));break}
+      const digit=o.name.match(/(?:^|[._\s-])lod[_\s-]?(\d+)(?:$|[._\s-])/i)
+      if(digit)ids.push(+digit[1])
+    }
+    if(!m.name)m.name='Mesh '+(meshes.length+1)
+    const group=ids[0]
+    if(group===undefined)common.push(m)
+    else { if(!levels.has(group))levels.set(group,[]);levels.get(group).push(m) }
+    meshes.push(m)
+    for(const mat of mats(m))for(const key of Object.keys(slots)){
+      if(mat[key]?.image)mat[key].anisotropy=4
+    }
+  })
+  if(!meshes.length)throw Error('No triangle meshes found.')
+  if(!levels.size)levels.set(0,[])
+  const variants=[...levels].sort((a,b)=>a[0]-b[0]).map(([id,own])=>{
+    const textured=m=>mats(m).some(mat=>mat.map?.image)
+    const list=[...own,...common].sort((a,b)=>Number(textured(b))-Number(textured(a)))
+    const tris=list.reduce((s,m)=>s+(m.geometry.index||m.geometry.attributes.position).count/3,0)
+    return {id,list,tris,label:'LOD '+id}
+  })
+  const bounds=new T.Box3()
+  for(const m of meshes){
+    m.geometry.computeBoundingBox()
+    bounds.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld))
+  }
+  if(!Number.isFinite(bounds.max.x)||bounds.isEmpty())throw Error('The model has invalid bounds.')
+  return {root,meshes,variants,clips,name,demo,bounds,stem:demo?'Radio':name.replace(/\.[^.]+$/,'').replace(/[^a-zA-Z0-9_-]+/g,'_')||'Model'}
+}
+export const mats=m=>Array.isArray(m.material)?m.material:[m.material]
+export const demoAsset=async()=>indexScene(await makeDemo(),'Field_Radio.glb',[],true)
+export function scopedScene(asset,idx){
+  const scene=clone(asset.root)
+  const allowed=new Set(idx===null?asset.meshes:asset.variants[idx].list)
+  let i=0
+  scene.traverse(m=>{
+    if(m.isMesh)m.visible=allowed.has(asset.meshes[i++])
+  })
+  return scene
+}
+
+export async function readAsset(files){
+  const file=files.find(f=>/\.(glb|fbx)$/i.test(f.name))
+  if(!file)throw Error('Open a GLB or FBX model. Select any external textures with it.')
+  const manager=new T.LoadingManager()
+  const urls=new Map(),embedded=new Set(),missing=[]
+  for(const f of files)if(f!==file)urls.set(f.name.toLowerCase(),URL.createObjectURL(f))
+  manager.setURLModifier(path=>{
+    if(/^blob:/i.test(path)){embedded.add(path);return path}
+    if(/^data:/i.test(path))return path
+    const base=basename(decodeURIComponent(path))
+    const local=urls.get(base.toLowerCase())
+    if(!local)throw Error('Include '+base+' when opening the model.')
+    return local
+  })
+  manager.onError=p=>missing.push(basename(p).slice(0,60))
+  try{
+    const bytes=await file.arrayBuffer()
+    let root,clips
+    if(/\.glb$/i.test(file.name)){
+      const gltf=await new GLTFLoader(manager).parseAsync(bytes,'')
+      root=gltf.scene; clips=gltf.animations
+    }else{
+      const ready=new Promise(resolve=>manager.onLoad=resolve)
+      manager.itemStart('fbx')
+      root=new FBXLoader(manager).parse(bytes,'')
+      manager.itemEnd('fbx')
+      await ready
+      clips=root.animations
+      const meters=new T.Group()
+      meters.name='FBX_Meters'
+      meters.scale.setScalar((Number(root.userData.unitScaleFactor)||1)/100)
+      meters.add(root)
+      root=meters
+      // FBXLoader emits Phong materials. Use the same diffuse colors and maps for preview and GLB.
+      const converted=new Map()
+      root.traverse(m=>{
+        if(!m.isMesh)return
+        const mm=mats(m).map(old=>{
+          if(!converted.has(old)){
+            const std=new T.MeshStandardMaterial({roughness:.7,metalness:0})
+            for(const k of ['name','color','transparent','opacity','alphaTest','side','vertexColors','emissive',...Object.keys(slots)])if(old[k]!=null)std[k]=old[k]
+            std.emissive=std.emissive.clone().multiplyScalar(old.emissiveIntensity??1)
+            converted.set(old,std)
+          }
+          return converted.get(old)
+        })
+        m.material=mm.length===1?mm[0]:mm
+      })
+    }
+    if(missing.length)throw Error('Could not decode model textures. Check embedded images or include PNG/JPEG sidecars.')
+    return indexScene(root,file.name,clips)
+  }finally{for(const url of [...urls.values(),...embedded])URL.revokeObjectURL(url)}
+}
+
+export async function exportGlb(asset,idx=null,game=false,limit=Infinity,approximate=false){
+  const scene=scopedScene(asset,idx)
+  if(game)scene.traverse(o=>{
+    if(!o.isMesh||!o.visible)return
+    if(o.geometry.attributes.tangent){
+      if(!approximate&&mats(o).some(m=>m.normalMap))throw Error('Normal mapping uses tangents. Bake the material or enable diffuse approximation.')
+      o.geometry=o.geometry.clone()
+      o.geometry.deleteAttribute('tangent')
+    }
+    if(o.geometry.attributes.position.count>65535)throw Error(o.name+' exceeds 65,535 vertices. Split this primitive first.')
+  })
+  const result=await new GLTFExporter().parseAsync(scene,{binary:true,trs:true,animations:asset.clips,onlyVisible:true,maxTextureSize:limit})
+  return new Uint8Array(result)
+}
+export function saveBlob(bytes,name){
+  const el=document.createElement('a')
+  el.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
+  el.download=name;el.click()
+  setTimeout(()=>URL.revokeObjectURL(el.href),30000)
+}
+function toBase64(bytes){
+  let s=''
+  for(let i=0;i<bytes.length;i+=24576)s+=btoa(String.fromCharCode(...bytes.subarray(i,i+24576)))
+  return s
+}
+export function outputNames(asset,ids,format){
+  return ids.map(i=>asset.stem+(asset.variants.length>1?'_LOD'+asset.variants[i].id:'_edited')+'.'+format)
+}
+export async function exportFiles(asset,ids,format,options){
+  const names=outputNames(asset,ids,format),game=format==='dndmodel'
+  if(game&&!bridge)throw Error('Open TexelDolphin.exe on Windows to compile .dndmodel files. The browser preview can export embedded GLBs.')
+  const files={}
+  for(const [i,id] of ids.entries()){
+    const data=await exportGlb(asset,id,game,game?Infinity:options.limit||Infinity,options.approximate)
+    files[names[i]]=game?toBase64(data):data
+  }
+  if(game)return new Promise((resolve,reject)=>{
+    const done=({data})=>{
+      bridge.removeEventListener('message',done)
+      if(data.error)reject(Error(data.error))
+      else resolve(data.message)
+    }
+    bridge.addEventListener('message',done)
+    bridge.postMessage({files,limit:options.limit,mips:options.mips,approximate:options.approximate})
+  })
+  if(names.length===1)saveBlob(files[names[0]],names[0])
+  else saveBlob(zipSync(files,{level:1}),asset.stem+'_LODs.zip')
+  return 'GLB export prepared'
+}
