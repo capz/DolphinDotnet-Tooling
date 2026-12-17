@@ -2,6 +2,7 @@ import React,{useEffect,useLayoutEffect,useRef,useState,useMemo} from 'react'
 import {ArrowsOutCardinal,ArrowsClockwise,FrameCorners,LinkSimple,LinkSimpleBreak,Minus,Plus,SelectionAll,UploadSimple,DownloadSimple,Eye,EyeSlash,MagnifyingGlassPlus} from '@phosphor-icons/react'
 import {attrName,topology,transform,hitTest,padTexture,IslandTransform,rotateByPointer} from './uv'
 import {IslandBox,IslandFields} from './IslandTools'
+import {correctSeams} from './seams'
 import {slots,mats,saveBlob} from './assets'
 import * as T from 'three'
 
@@ -181,10 +182,12 @@ function Atlas({uv,texture,mesh,t,sel,select,mode,snap,commit,update,rev,editing
   </section>
 }
 
-function TextureTools({texture,mat,mesh,asset,slot,record,notify,update,rev}){
+function TextureTools({texture,mat,mesh,asset,slot,record,notify,uv,t}){
   const original=texture?.image
   const [w,W]=useState(0),[h,H]=useState(0),[lock,Lock]=useState(true),[filter,Filter]=useState('Smooth'),[padding,Pad]=useState(8),[protect,Protect]=useState(true)
   const [shared,Share]=useState(true),file=useRef()
+  const [smart,setSmart]=useState(true)
+  const canCorrect=slot==='map'&&filter==='Smooth'
   useEffect(()=>{W(original?.width||1024);H(original?.height||1024)},[original])
   const ratio=(original?.width||1)/(original?.height||1)
   const users=texture?asset.meshes.filter(m=>mats(m).some(a=>a[slot]===texture)):[mesh]
@@ -208,22 +211,35 @@ function TextureTools({texture,mat,mesh,asset,slot,record,notify,update,rev}){
       out.width=w;out.height=h
       const ctx=out.getContext('2d',{willReadFrequently:true})
       ctx.imageSmoothingEnabled=filter!=='Nearest';ctx.imageSmoothingQuality='high'
-      let source=original
+      let source=original,reference,pixels
       const targets=shared?users:[mesh]
-      if(protect&&padding>0&&filter==='Smooth'&&(w<original.width||h<original.height)){
-        if(original.width*original.height>16777216)throw Error('Limit the source to 16 megapixels or turn off padding before reducing it.')
-        // Extend original island colors before filtering. Growing only the final
-        // image leaves already contaminated edge pixels in the downsample.
+      const pad=protect&&padding>0
+      const prefill=pad&&filter==='Smooth'&&(w<original.width||h<original.height)
+      const correct=smart&&canCorrect&&(w!==original.width||h!==original.height)
+      const large=original.width*original.height>16777216
+      if(prefill&&large)throw Error('Limit the source to 16 megapixels or turn off padding before reducing it.')
+      if(prefill||(correct&&!large)){
         source=document.createElement('canvas')
         source.width=original.width;source.height=original.height
         const src=source.getContext('2d',{willReadFrequently:true})
         src.drawImage(original,0,0)
-        padTexture(src,targets,texture,Math.min(64,Math.ceil(2*Math.max(original.width/w,original.height/h))))
+        // Fill gutters before reducing. Padding leaves occupied reference texels intact.
+        reference=prefill
+          ?padTexture(src,targets,texture,Math.min(64,Math.ceil(2*Math.max(original.width/w,original.height/h))))
+          :src.getImageData(0,0,source.width,source.height)
       }
       ctx.drawImage(source,0,0,w,h)
-      if(protect&&padding>0)padTexture(ctx,targets,texture,Math.min(64,padding))
+      let status=correct?'Seam correction skipped':'UV layout preserved'
+      if(correct&&reference){
+        pixels=ctx.getImageData(0,0,w,h)
+        const n=correctSeams(reference,pixels,targets,texture,{mesh,uv,graph:t})
+        if(n!==null)status=n+' UV edge pair'+(n===1?'':'s')+' corrected'
+        if(!n&&!pad)pixels=null
+      }
+      if(pad)padTexture(ctx,targets,texture,Math.min(64,padding),pixels)
+      else if(pixels)ctx.putImageData(pixels,0,0)
       replace(out)
-      notify('Resized to '+w+' × '+h+' px · UV layout preserved')
+      notify('Resized to '+w+' × '+h+' px · '+status)
     }catch(e){notify(e.message)}
   }
   const download=()=>{
@@ -238,6 +254,10 @@ function TextureTools({texture,mat,mesh,asset,slot,record,notify,update,rev}){
       <button title="Lock aspect ratio" className={lock?'on':''} onClick={()=>Lock(!lock)}>{lock?<LinkSimple/>:<LinkSimpleBreak/>}</button>
       <label>Height<input type="number" value={h||''} onChange={e=>{H(+e.target.value);if(lock)W(Math.round(+e.target.value*ratio))}}/></label></div>
       <Dropdown label="Filter" value={filter} set={Filter} values={['Smooth','Nearest'].map(a=>[a,a])}/>
+      {canCorrect&&<>
+        <Switch value={smart} set={setSmart}>Smart seam correction</Switch>
+        <p>Blends small color differences across split UV edges.</p>
+      </>}
       <Switch value={protect} set={Protect}>Seam padding</Switch>
       {protect&&<label className="row">Padding (px)<input type="number" min="0" max="64" value={padding} onChange={e=>Pad(Math.max(0,Math.min(64,Math.floor(+e.target.value))))}/></label>}
       {users.length>1&&<Switch value={shared} set={Share}>All {users.length} linked meshes</Switch>}
@@ -343,7 +363,7 @@ export function Editor({asset,index,editing,rev,record,notify,update,pick,childr
         <div className="seg">{[.9,1.1].map(s=><button key={s} onClick={()=>adjust(0,0,0,s)}>Scale {s}×</button>)}</div></>}</fieldset>
         {mode==='Edge'&&<><p>{mate?'Align this edge to its mesh neighbour. Check for texture stretch.':'Select a split edge with one matching neighbour.'}</p><button className="primary" disabled={!mate} onClick={stitch}>Stitch edge</button></>}
       </div></>:<div className="section"><p>This mesh has no coordinates for the selected UV set.</p></div>):
-      <TextureTools {...{texture,mesh,asset,slot,mat,record,notify,update,rev}}/>}
+      <TextureTools {...{texture,mesh,asset,slot,mat,record,notify,uv,t}}/>}
     </aside>
   </>
 }
