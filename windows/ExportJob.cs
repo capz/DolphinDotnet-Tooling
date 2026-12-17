@@ -73,7 +73,7 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
 
     (byte[] package,long budget,string log) CompileLevel(byte[] model)
     {
-        CheckEmbedded(model);
+        var eyes=CheckEmbedded(model);
         // Keep compiler output isolated even when a previous process failed.
         var temp=Directory.CreateTempSubdirectory("texeldolphin-");
         try
@@ -104,12 +104,25 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
             for(int i=0;i<n;i++){
                 int bytes=Word(pos+24);budget+=bytes;pos+=28+bytes;
             }
+            if(eyes!=null)
+            {
+                if(package.Length+96>16*1024*1024)throw new InvalidDataException("Eye record exceeds the model limit.");
+                int nodes=Word(Word(20));
+                if(BinaryPrimitives.ReadUInt16BigEndian(eyes.AsSpan(30))>=nodes||
+                    eyes[34]>0&&BinaryPrimitives.ReadUInt16BigEndian(eyes.AsSpan(32))>=nodes)
+                    throw new InvalidDataException("Eye attachment joint missing in the compiled model.");
+                int offset=package.Length;
+                Array.Resize(ref package,offset+96);
+                eyes.CopyTo(package,offset);
+                BinaryPrimitives.WriteInt32BigEndian(package.AsSpan(8),package.Length);
+                budget+=96;
+            }
             return (package,budget,log);
         }
         finally{temp.Delete(true);}
     }
 
-    static void CheckEmbedded(byte[] data)
+    static byte[]? CheckEmbedded(byte[] data)
     {
         if(data.Length<24 || !data.AsSpan(0,4).SequenceEqual("glTF"u8))throw new InvalidDataException("Expected GLB.");
         int length=BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(12,4));
@@ -118,5 +131,14 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
             if(doc.RootElement.TryGetProperty(key,out var refs))
                 foreach(var item in refs.EnumerateArray())
                     if(item.TryGetProperty("uri",out _))throw new InvalidDataException("Export requires embedded buffers and images.");
+        if(!doc.RootElement.GetProperty("asset").TryGetProperty("extras",out var extras)||
+            !extras.TryGetProperty("animalTownEyes",out var profile))return null;
+        var bytes=profile.GetBytesFromBase64();
+        if(bytes.Length!=96||!bytes.AsSpan(0,4).SequenceEqual("ATEY"u8)||bytes[4]!=1||bytes[6] is 0 or >22)
+            throw new InvalidDataException("Invalid villager eye record.");
+        uint hash=2166136261;
+        foreach(byte b in bytes.AsSpan(0,92))hash=unchecked((hash^b)*16777619);
+        if(hash!=BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(92)))throw new InvalidDataException("Damaged eye record.");
+        return bytes;
     }
 }

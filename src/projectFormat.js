@@ -31,7 +31,7 @@ export async function projectReader(file){
   const header=new Uint8Array(await file.slice(0,headerSize).arrayBuffer())
   if(header.length!==headerSize||!magic.every((b,i)=>header[i]===b))invalid('This is not a TexelDolphin project.')
   const view=new DataView(header.buffer)
-  if(![1,2].includes(view.getUint32(8,true)))invalid('Unsupported project version. Open it in the version that saved it.')
+  if(![1,2,3].includes(view.getUint32(8,true)))invalid('Unsupported project version. Open it in the version that saved it.')
   const length=view.getUint32(12,true)
   const body=new Uint8Array(await file.slice(headerSize).arrayBuffer())
   if(length>body.length||!(await digest(body)).every((b,i)=>header[16+i]===b))invalid()

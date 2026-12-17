@@ -91,7 +91,7 @@ export function optimizerSession(asset){
   const unique=new Map()
   for(const m of source.meshes)for(const t of textures(m))unique.set(t.source,area(t))
   const config=recipe?.config||{sizes:variants.map((_,i)=>preset(i)),minimum:8,fix:true}
-  return {source,display:{...source,variants,rig:asset.rig},levels,config,single,view:recipe?.view,
+  return {source,display:{...source,variants,rig:asset.rig,eyes:asset.eyes},levels,config,single,view:recipe?.view,
     pixels:new Map(),before:[...unique.values()].reduce((a,b)=>a+b,0)*4}
 }
 
@@ -129,7 +129,7 @@ export function destination(session){
     return child
   })}))
   root.updateMatrixWorld(true)
-  return {...source,root,variants,meshes:meshes(root),rig:display.rig}
+  return {...source,root,variants,meshes:meshes(root),rig:display.rig,eyes:display.eyes}
 }
 
 function validate(t){
