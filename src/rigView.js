@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {adjustment,applyRig,bonesOf,motionPlayer,replaceEdit,rotationOf} from './rig.js'
+import {createRigEyes} from './eyeMesh.js'
 
 const colors=['#ff6778','#99ed68','#61aeff']
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
@@ -21,6 +22,7 @@ export function visibleBones(asset,index){
 // handles stay legible on rigs imported in different units and at any zoom.
 export function rigView(view,asset,bones,state){
   const canvas=view.renderer.domElement,root=view.stage.children[0]
+  const eyes=asset.eyes&&createRigEyes(asset,view.stage,root)
   const overlay=document.createElement('canvas')
   overlay.className='bone-overlay'
   overlay.setAttribute('aria-hidden','true')
@@ -43,11 +45,12 @@ export function rigView(view,asset,bones,state){
       node.position.copy(p);node.quaternion.copy(q);node.updateMatrix()
     }
     for(const [s,inverses] of binds)s.boneInverses=inverses
-    player=motionPlayer(root,applyRig(root,asset.clips,edits))
+    player=motionPlayer(root,applyRig(root,asset.clips,edits,eyes?.pivots))
     seek(state.current.time)
   }
   function seek(t){
     player.seek(state.current.clip,t)
+    eyes?.update(asset.eyes)
     view.render()
   }
   function project(v){
@@ -195,6 +198,7 @@ export function rigView(view,asset,bones,state){
   return {seek,dispose(){
     view.cancelDrag?.()
     player.dispose()
+    eyes?.dispose()
     view.setOverlay(null)
     delete view.rigPick
     overlay.remove()

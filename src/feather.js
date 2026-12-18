@@ -75,6 +75,33 @@ export class FeatherMap {
     return pairs
   }
 
+  // With a single color the hit triangle identifies which seam to follow.
+  // Keep the same pair order even when the pointer crosses to the other face.
+  colorFootprint(p,radius) {
+    if(!this.byFace){
+      this.byFace=new Map()
+      for(const edges of this.graph.seams()){
+        if(edges.some(e=>this.faces[e.fi]<=0))continue
+        const pair=edges.map(e=>edge(e,this.points))
+        if(!pair.every(Boolean))continue
+        edges.forEach(({fi},i)=>{
+          pair[i].label=this.faces[fi]
+          if(!this.byFace.has(fi))this.byFace.set(fi,[])
+          this.byFace.get(fi).push({pair,i})
+        })
+      }
+    }
+    let nearest=radius,centers
+    for(const {pair,i} of this.byFace.get(p.faceIndex)||[]){
+      const e=pair[i],t=e.project(p)
+      const d=distance(p,lerp(e.a,e.b,t))
+      if(d>nearest)continue
+      nearest=d
+      centers=pair.map(s=>({...lerp(s.a,s.b,t),angle:s.angle,label:s.label}))
+    }
+    return centers??[{x:p.x,y:p.y,label:p.label}]
+  }
+
   // Extend only painted borders into empty, opaque texels. Never replace
   // another chart, a transparent texel or artwork on the protected side.
   gutter(output,i,x,y) {
@@ -148,8 +175,22 @@ export class FeatherPaint {
     this.future=[]
   }
 
+  pickColor(x,y) {
+    const {width,height}=this.map
+    x=Math.floor(x);y=Math.floor(y)
+    if(!(x>=0&&x<width&&y>=0&&y<height))throw Error('Click inside the texture image.')
+    const k=4*(y*width+x)
+    if(this.output[k+3]!==255)throw Error('Pick an opaque pixel on the texture.')
+    this.color={x:x+.5,y:y+.5,rgb:Array.from(this.output.subarray(k,k+3))}
+    if(this.dirty)this.replay()
+    else this.coverage.fill(0)
+    this.future=[]
+  }
+
   footprint(p) {
-    if(!p||!this.samples.every(Boolean))return null
+    if(!p)return null
+    if(this.mode==='color')return this.color?this.map.colorFootprint(p,this.radius):null
+    if(!this.samples.every(Boolean))return null
     const side=this.samples.findIndex(s=>s.label===p.label)
     if(side<0)return null
     let nearest=this.radius,centers=null
@@ -167,7 +208,8 @@ export class FeatherPaint {
     return centers??(this.continuous?[{x:p.x,y:p.y}]:null)
   }
 
-  get continuous(){return this.samples[0].label===this.samples[1].label}
+  get continuous(){return this.samples[0]?.label===this.samples[1]?.label&&this.mode!=='color'}
+  get directional(){return this.mode!=='color'&&!this.continuous}
 
   // Offset the source color instead of averaging neighboring pixels. On a
   // continuous chart use the local color's position between the two picks.
@@ -175,6 +217,14 @@ export class FeatherPaint {
     const {source,output,mode,delta,samples:[a,b]}=this
     const k=4*i
     if(source[k+3]!==255)return false
+    if(mode==='color'){
+      let changed=false
+      for(let c=0;c<3;c++){
+        output[k+c]=srgb(linear[source[k+c]]*(1-weight)+linear[this.color.rgb[c]]*weight)
+        if(output[k+c]!==source[k+c])changed=true
+      }
+      return changed
+    }
     let da=0,db=0,along=0
     for(let c=0;c<3;c++){
       const v=source[k+c]
@@ -201,12 +251,12 @@ export class FeatherPaint {
   // scalloping between dabs and makes straight strokes independent of speed.
   segment(from,to,mask=this.coverage) {
     if(!to)return
-    if(from?.length!==to.length||to.some((p,i)=>distance(p,from[i])>Math.max(2*this.radius,48)))from=to
+    if(from?.length!==to.length||to.some((p,i)=>p.label!==from[i].label||distance(p,from[i])>Math.max(2*this.radius,48)))from=to
     const {radius:r,map:{width:w,height:h,owner}}=this
     to.forEach((point,side)=>{
       const start=from[side],dx=point.x-start.x,dy=point.y-start.y
       const length2=dx*dx+dy*dy
-      const label=this.samples[side].label
+      const label=point.label??this.samples[side].label
       const x0=Math.max(0,Math.floor(Math.min(start.x,point.x)-r))
       const x1=Math.min(w,Math.ceil(Math.max(start.x,point.x)+r))
       const y0=Math.max(0,Math.floor(Math.min(start.y,point.y)-r))
@@ -222,7 +272,7 @@ export class FeatherPaint {
           const weight=Math.round(255*(1-smooth(Math.sqrt(d2)/r)))
           if(weight<=mask[i])continue
           mask[i]=weight
-          if(mask===this.coverage)this.applyPixel(i,this.continuous?null:side,x,y)
+          if(mask===this.coverage)this.applyPixel(i,this.directional?side:null,x,y)
         }
       }
     })
@@ -272,7 +322,7 @@ export class FeatherPaint {
       this.coverage.set(this.base)
       for(let i=0;i<this.base.length;i++){
         if(!this.base[i])continue
-        const side=this.continuous?null:Number(owner[i]===this.samples[1].label)
+        const side=this.directional?Number(owner[i]===this.samples[1].label):null
         this.applyPixel(i,side,i%width,Math.floor(i/width))
       }
     }

@@ -202,6 +202,10 @@ header .filename{padding-right:0}
 .feather-picks button{width:50%;height:2.7em;border:1px solid #525262;background:#2c2c37;border-radius:6px;gap:.55em;font-weight:550}
 .feather-picks i{width:1.16em;height:1.16em;border-radius:4px;box-shadow:inset 0 0 0 1px #fff3}
 .feather-picks button.next{background:#49365f;border-color:#b48bfa;color:#e6cfff}
+.feather-color button{flex:1;white-space:nowrap;gap:.35em;padding-inline:.35em;font-size:.94em}
+.feather-color output{display:flex;align-items:center;gap:.45em;font:1em monospace}
+.feather-color i{width:1.9em;height:1.9em}
+.feather-sample{position:absolute;transform:translate(-50%,-50%);pointer-events:none;color:white;width:24px;height:24px;filter:drop-shadow(0 1px 2px #111)}
 .feather-controls{gap:.42em}
 .feather-controls input[type=range]{margin:0 0 .45em}
 .feather-pin{position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);border:2px solid #fff;
@@ -215,7 +219,8 @@ header .filename{padding-right:0}
 .feather-actions{border-bottom:0}
 .feather-actions input:disabled{opacity:.55}
 @media(max-height:780px){
-  .inspector:has(.feather-actions) .section{padding-block:6px;gap:6px}
+  .inspector:has(.feather-actions) .section{padding-block:5px;gap:5px}
+  .inspector:has(.feather-actions) :is(.seg button,.row select,input[type=number]){padding-block:.28em}
   .feather-controls input[type=range]{margin:0}
 }
 

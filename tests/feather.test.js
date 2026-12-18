@@ -42,6 +42,55 @@ function fixture({continuous=false,reverse=false,flip=false,overlap=false,discon
   return {paint,map,read,src,offset,left,right,select,stroke,uv}
 }
 
+test('Picker samples one image pixel and feathers both mirrored seam edges from either side',()=>{
+  for(const flip of [true,false]){
+    const {paint,read,src,offset,left,right,stroke}=fixture({reverse:true,flip})
+    paint.mode='color'
+    paint.radius=9
+    paint.strength=100
+    const target=[156,170,180,255]
+    src.set(target,offset(8,4))
+    src[offset(22,25)+3]=127
+    paint.output.set(src)
+    const a={...left(23,25.5),faceIndex:0},b={...right(40,6.5),faceIndex:3}
+    assert.equal(paint.footprint(a),null)
+    assert.throws(()=>paint.pickColor(-.01,2),/inside/)
+    assert.throws(()=>paint.pickColor(22,25),/opaque/)
+    paint.pickColor(8.9,4.2)
+    assert.deepEqual(paint.color,{x:8.5,y:4.5,rgb:target.slice(0,3)})
+    assert.deepEqual(paint.footprint(a),paint.footprint(b))
+    assert.ok(stroke(a,b))
+    assert.ok(read(23,25)[0]>=155&&read(40,6)[0]>=155)
+    assert.ok(read(19,25)[0]>A[0]&&read(19,25)[0]<155)
+    assert.deepEqual(read(22,25),[...A.slice(0,3),127])
+    assert.deepEqual(read(40,25),B)
+    assert.deepEqual(read(24,25),read(23,25))
+    paint.pickColor(3,10)
+    assert.deepEqual(read(23,25),A)
+    const result=paint.output.slice()
+    paint.step(false)
+    assert.deepEqual(paint.output,src)
+    paint.step(true)
+    assert.deepEqual(paint.output,result)
+  }
+})
+
+test('Picked paint crosses continuous UVs and respects blocked texels and other materials',()=>{
+  for(const options of [{continuous:true},{allowed:i=>i<2},{overlap:true},{disconnect:true}]){
+    const {paint,read,left,stroke}=fixture(options)
+    paint.mode='color'
+    paint.radius=6
+    paint.pickColor(31,16)
+    stroke({...left(23,16),faceIndex:0})
+    if(options.continuous)assert.notDeepEqual(read(23,16),A)
+    else if(options.overlap)assert.deepEqual(read(23,16),A)
+    else {
+      assert.deepEqual(read(40,16),B)
+      assert.notDeepEqual(read(23,16),A)
+    }
+  }
+})
+
 test('Two islands meet at the stroke, fall off smoothly, and only the nearest two gutter pixels change',()=>{
   const {paint,map,read,src,left,select,stroke,uv}=fixture()
   const original=src.slice(),coords=uv.array.slice()

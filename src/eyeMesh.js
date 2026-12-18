@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {eyeTriangles,opening} from './eyeGeometry.js'
+import {bonesOf} from './rig.js'
 
 // Share the Eyes tab's bind frame across LODs. A coarser silhouette or a
 // smaller atlas must not change the unit used for the saved placement.
@@ -44,4 +45,34 @@ export function createEyeMesh(asset){
     mesh.material.dispose()
   }
   return {mesh,unit,toModel,update,dispose}
+}
+
+// Bind once in the unedited rest pose. Both previews use the same head/jaw
+// weights and the same pivot compensation as the skinned mesh.
+export function createRigEyes(asset,stage,root){
+  const eyes=createEyeMesh(asset)
+  stage.updateMatrixWorld(true)
+  const toWorld=stage.matrixWorld.clone().multiply(eyes.toModel)
+  const inverse=stage.matrixWorld.clone().invert()
+  const bones=new Map(bonesOf(root).map(node=>[node.name,{node,bind:node.matrixWorld.clone().invert().multiply(toWorld)}]))
+  const pivots=new Map(),transform=new T.Matrix4(),other=new T.Matrix4(),local=new T.Matrix4()
+  stage.add(eyes.mesh)
+  function pose(matrix,{node,bind}){
+    matrix.copy(node.matrixWorld)
+    if(pivots.has(node))matrix.multiply(pivots.get(node))
+    matrix.multiply(bind)
+  }
+  function update(p,look,gaze,open){
+    const primary=bones.get(p?.joint),second=bones.get(p?.other)
+    eyes.mesh.visible=!!primary
+    if(!primary)return
+    pose(transform,primary)
+    if(second&&p.blend){
+      pose(other,second)
+      const a=transform.elements,b=other.elements
+      for(let i=0;i<16;i++)a[i]+=(b[i]-a[i])*p.blend*.01
+    }
+    eyes.update(p,look,gaze,open,local.multiplyMatrices(inverse,transform))
+  }
+  return {...eyes,toWorld,transform,pivots,update}
 }

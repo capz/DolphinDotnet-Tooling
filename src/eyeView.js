@@ -1,8 +1,8 @@
 import * as T from 'three'
-import {applyRig,bonesOf,motionPlayer} from './rig.js'
+import {applyRig,motionPlayer} from './rig.js'
 import {catalog} from './eyeProfile.js'
 import {opening} from './eyeGeometry.js'
-import {createEyeMesh} from './eyeMesh.js'
+import {createRigEyes} from './eyeMesh.js'
 
 const point=(x,y,z)=>new T.Vector3(x,y,z)
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
@@ -13,17 +13,13 @@ export function place(p,index,fields){
 
 export function eyeView(view,asset,state){
   const {stage,camera,controls}=view,root=stage.children[0]
-  const player=motionPlayer(root,applyRig(root,asset.clips,asset.rig))
-  const eyes=createEyeMesh(asset),{mesh,unit,toModel}=eyes
-  const toWorld=stage.matrixWorld.clone().multiply(toModel),inverse=stage.matrixWorld.clone().invert()
-  const bones=new Map(bonesOf(root).map(b=>[b.name,{node:b,bind:b.matrixWorld.clone().invert().multiply(toWorld)}]))
-  stage.add(mesh)
+  const eyes=createRigEyes(asset,stage,root),{mesh,unit,toWorld,transform}=eyes
+  const player=motionPlayer(root,applyRig(root,asset.clips,asset.rig,eyes.pivots))
   const canvas=view.renderer.domElement,overlay=document.createElement('canvas')
   overlay.className='bone-overlay'
   overlay.setAttribute('aria-hidden','true')
   canvas.after(overlay)
   const ctx=overlay.getContext('2d')
-  const transform=new T.Matrix4()
   let handles=[],width,height,frameId,clipTime=0,clock=0,blinkAt=-1000,previous=-1
   const fit=()=>state.current.p
   function frame(){
@@ -118,20 +114,11 @@ export function eyeView(view,asset,state){
     const {p,clip,look,original,gaze}=state.current
     if(clip!==previous){clipTime=0;previous=clip}
     player.seek(clip,clipTime)
-    const primary=bones.get(p?.joint),second=bones.get(p?.other)
-    mesh.visible=!!(p&&!original&&primary)
-    if(mesh.visible){
-      transform.multiplyMatrices(primary.node.matrixWorld,primary.bind)
-      if(second&&p.blend){
-        const other=second.node.matrixWorld.clone().multiply(second.bind)
-        const a=transform.elements,b=other.elements
-        for(let i=0;i<16;i++)a[i]+=(b[i]-a[i])*p.blend*.01
-      }
-      const local=inverse.clone().multiply(transform)
+    if(p&&!original){
       const elapsed=performance.now()-blinkAt
       const open=opening(look,elapsed<250?3850+elapsed:clock,gaze)
-      eyes.update(p,look,gaze,open,local)
-    }
+      eyes.update(p,look,gaze,open)
+    }else mesh.visible=false
     view.render()
   }
   let last=0
