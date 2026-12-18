@@ -31,10 +31,28 @@ def incompatible(raw,level,oversized=False):
     else:attrs['TEXCOORD_2']=attrs['TEXCOORD_0']
     node['mesh']=len(doc['meshes'])
     doc['meshes'].append(mesh)
+    return repack(raw,doc)
+
+def repack(raw,doc):
+    end=20+struct.unpack_from('<I',raw,12)[0]
     head=json.dumps(doc).encode()
     head+=b' '*(-len(head)%4)
     body=struct.pack('<I4s',len(head),b'JSON')+head+raw[end:]
     return raw[:8]+struct.pack('<I',12+len(body))+body
+
+def material_levels():
+    # Emission, unsupported metallic shading, simple diffuse, then occlusion.
+    raw=seam_panel(True,4)
+    doc=json.loads(raw[20:20+struct.unpack_from('<I',raw,12)[0]])
+    for level in range(1,4):
+        mesh=deepcopy(doc['meshes'][0])
+        doc['nodes'][level]['mesh']=level
+        mesh['primitives'][0]['material']=level
+        doc['meshes'].append(mesh)
+        material={'pbrMetallicRoughness':{'metallicFactor':int(level==1),'baseColorTexture':{'index':0}}}
+        if level==3:material['occlusionTexture']={'index':0}
+        doc['materials'].append(material)
+    return repack(raw,doc)
 
 def desktop(job):
     if job=='openExportFolder':
@@ -71,7 +89,7 @@ with sync_playwright() as pw:
         page.keyboard.press('Escape')
     def export(count,saved):
         button=page.locator('.export-action button')
-        if button.is_disabled():toggle('Approximate PBR').check()
+        expect(button).to_be_enabled()
         button.click()
         expect(page.get_by_role('dialog')).to_be_visible(timeout=60000)
         expect(page.locator('#export-title')).to_contain_text(f'{saved} of {count}')
@@ -88,7 +106,7 @@ with sync_playwright() as pw:
         assert all('Saved   '+name in log for name in result['saved'])
         for name,error in result['failed'].items():
             assert 'Failed   '+name in log and error in log
-            assert 'TEXCOORD_2' in error or '65,535 vertices' in error
+            assert 'TEXCOORD_2' in error or '65,535 vertices' in error or 'Approximate PBR' in error
             expect(page.locator('.level-results li').filter(has_text=name)).to_contain_text(error)
     def shot(name):
         page.mouse.move(60,80)
@@ -119,7 +137,7 @@ with sync_playwright() as pw:
     assert opened==[results[-1]['folder']]
     btn('Close').click()
     page.set_viewport_size({'width':1487,'height':1058})
-    toggle('All LODs').uncheck()
+    btn('Current').click()
     before=set(out.glob('TexelDolphin-*'))
     export(1,0)
     assert before==set(out.glob('TexelDolphin-*'))
@@ -139,7 +157,7 @@ with sync_playwright() as pw:
         expect(page.get_by_role('combobox',name='LOD 3 texture size')).to_have_value('32')
         btn('Apply optimization').click()
         page.keyboard.press('Escape')
-        toggle('All LODs').check()
+        btn('All').click()
         export(4,3 if mixed else 4)
         assert 'Panel_LOD3.dndmodel' in results[-1]['saved']
         if mixed:assert list(results[-1]['failed'])==['Panel_LOD1.dndmodel']
@@ -156,6 +174,55 @@ with sync_playwright() as pw:
     with zipfile.ZipFile(save.value.path()) as archive:
         assert sorted(archive.namelist())==[f'Mixed_LOD{i}.glb' for i in range(4)]
     print('Combined preparation and compiler errors and independent GLB export passed.',flush=True)
+
+    load('Maps.glb',material_levels())
+    target=page.get_by_role('combobox',name='Target')
+    target.select_option('dndmodel')
+    def level(i,ext='dndmodel'):
+        return page.get_by_role('checkbox',name=f'Maps_LOD{i}.{ext}',exact=True)
+    expect(toggle('Approximate PBR')).not_to_be_checked()
+    export(4,3)
+    assert list(results[-1]['failed'])==['Maps_LOD1.dndmodel']
+    assert 'Approximate PBR' in results[-1]['failed']['Maps_LOD1.dndmodel']
+    shot('gx-partial')
+    btn('Close').click()
+    btn('None').click()
+    expect(page.locator('.export-action button')).to_be_disabled()
+    # Selecting out of order must preserve the original names and output order.
+    for i in (3,0,2):level(i).check()
+    expect(btn('Export 3 models')).to_be_enabled()
+    page.get_by_role('combobox',name='Level of detail b').select_option('1')
+    expect(level(1)).not_to_be_checked()
+    export(3,3)
+    assert results[-1]['saved']==[f'Maps_LOD{i}.dndmodel' for i in (0,2,3)]
+    folder=Path(results[-1]['folder'])
+    assert 'Maps_LOD1' not in (folder/'Export.txt').read_text()
+    for i,combiner in ((0,2),(2,0),(3,1)):
+        data=(folder/f'Maps_LOD{i}.dndmodel').read_bytes()
+        def word(offset):return struct.unpack_from('>I',data,offset)[0]
+        assert word(4)==(2 if combiner else 1)
+        if combiner:
+            # DNMD v2 reserves record zero for the default material.
+            materials=word(52)
+            assert word(materials)==2
+            assert word(materials+4+40+36)==combiner
+    btn('Close').click()
+    target.select_option('glb')
+    expect(level(1,'glb')).not_to_be_checked()
+    with page.expect_download() as save:btn('Export 3 models').click()
+    with zipfile.ZipFile(save.value.path()) as archive:
+        assert archive.namelist()==[f'Maps_LOD{i}.glb' for i in (0,2,3)]
+    btn('Current').click()
+    with page.expect_download() as save:btn('Export 1 model').click()
+    assert save.value.suggested_filename=='Maps_LOD1.glb'
+    target.select_option('dndmodel')
+    toggle('Approximate PBR').check()
+    export(1,1)
+    assert results[-1]['saved']==['Maps_LOD1.dndmodel']
+    btn('Close').click()
+    btn('All').click()
+    expect(btn('Export 4 models')).to_be_enabled()
+    print('Native emission, AO, diffuse, explicit approximation and selected GLB and DNMD outputs passed.',flush=True)
     assert not errors,errors
     browser.close()
     print('Optimized 32 px LOD saved despite detail warning and an earlier compiler error. Full export passed.',flush=True)

@@ -152,7 +152,7 @@ export async function exportGlb(asset,idx=null,game=false,limit=Infinity,approxi
   if(game)scene.traverse(o=>{
     if(!o.isMesh||!o.visible)return
     if(o.geometry.attributes.tangent){
-      if(!approximate&&mats(o).some(m=>m.normalMap))throw Error('Normal mapping uses tangents. Bake the material or enable diffuse approximation.')
+      if(!approximate&&mats(o).some(m=>m.normalMap))throw Error('Normal mapping uses tangents. Bake the material or enable Approximate PBR to use diffuse shading.')
       o.geometry=o.geometry.clone()
       o.geometry.deleteAttribute('tangent')
     }

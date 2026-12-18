@@ -10,7 +10,7 @@ button:active:not(:disabled){background:#ffffff1a}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 button:disabled,fieldset:disabled{opacity:.48;cursor:default}
 button svg,svg{font-size:1.28em;flex:none}
-header,.brand,nav,footer,footer span,.tabs,.bar,.overlay,.tools,.distance,.row,.ready,.outputs>div,.caption,.seg,.dims,.filename{display:flex;align-items:center}
+header,.brand,nav,footer,footer span,.tabs,.bar,.overlay,.tools,.distance,.row,.caption,.seg,.dims,.filename{display:flex;align-items:center}
 header{border-bottom:1px solid var(--line);padding:0 1.15em;gap:1.35em;background:#1f1f27}
 .brand{font-size:1.37em;font-weight:720;gap:.46em;line-height:1;letter-spacing:-.035em;padding-right:1em;border-right:1px solid var(--outline)}
 .brand svg{color:var(--accent);font-size:1.36em}
@@ -80,13 +80,17 @@ h3{font-size:1.08em;font-weight:620;letter-spacing:-.02em;margin-bottom:.18em}
 .toggle input:before{content:'';display:block;width:1.06em;height:1.06em;background:#fff;border-radius:50%;transition:transform .15s}
 .toggle input:checked{background:var(--accent)}
 .toggle input:checked:before{transform:translateX(1.1em)}
-.outputs{gap:0;border-bottom:0}
-.outputs h3{margin-bottom:.55em}
-.outputs>div{gap:.66em;font-size:.96em;padding:.55em 0;border-bottom:1px solid var(--line)}
-.outputs svg{font-size:1.17em}
-.export-action{margin-top:auto;padding:1.5em var(--gap);display:flex;flex-direction:column;gap:1.13em}
-.ready{gap:.65em;font-size:.95em}
-.ready svg,footer span:first-child svg{color:#5cda9d}
+.export.inspector{scroll-padding-bottom:8em}
+.export .section{padding-block:1.06em;gap:.56em}
+.export .outputs{gap:0;border-bottom:0;padding-bottom:.4em}
+.level-actions{display:flex;gap:1.6em;margin:.1em 0 .24em}
+.level-actions button{padding:.32em 0;font-size:.91em;color:#d4b8ff;text-decoration:underline;text-underline-offset:.18em}
+.outputs label{display:flex;align-items:center;padding:.5em 0;cursor:pointer;font-size:.94em;border-bottom:1px solid var(--line);white-space:nowrap}
+.outputs label:hover{background:#ffffff08}
+.outputs input{flex:none;cursor:pointer;width:1.32em;height:1.32em;margin:0 .88em 0 .06em;accent-color:var(--accent)}
+.export-action{position:sticky;bottom:0;margin-top:auto;padding:.4em var(--gap) 1.4em;background:inherit}
+.export-action p{margin-bottom:1.55em}
+footer span:first-child svg{color:#5cda9d}
 .primary{width:100%;font-size:1.06em;padding:.66em .4em;background:var(--accent);color:#1d112c;font-weight:650;gap:.69em;border:1px solid #c09afe;border-radius:6px}
 .primary:not(:disabled):hover{background:#c19fff}
 footer{border-top:1px solid var(--outline);padding:0 1.7em;font-size:.92em;gap:1.9em;color:#e9e9ef}
@@ -131,9 +135,16 @@ button.toast:hover:not(:disabled){background:#463c58}
 .empty .primary{max-width:220px}
 @media(max-height:780px){
   .section{padding-top:13px;padding-bottom:13px;gap:9px}
-  .export-action{padding-block:1em;gap:.72em}
-  .outputs{gap:0}
+  .export .section{padding-block:.75em}
+  .export-action{padding-block:.35em .75em}
+  .export-action p{margin-bottom:.55em}
+  .outputs label{padding-block:.38em}
   .filmstrip button{height:76px}
+}
+@media(max-height:700px){
+  .export .section{padding-block:.55em;gap:.35em}
+  .export .outputs{padding-bottom:0;gap:0}
+  .level-actions{margin-block:0}
 }
 @media(max-width:1020px){
   .distance{gap:1.4em;padding:0 2em}

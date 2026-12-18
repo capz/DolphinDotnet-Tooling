@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ArrowArcLeft,ArrowArcRight,CaretDown,CheckCircle,Circle,DownloadSimple,File,FloppyDisk,FolderOpen,LinkSimple,LinkSimpleBreak,MouseSimple,WarningCircle,X,Cube} from '@phosphor-icons/react'
+import {ArrowArcLeft,ArrowArcRight,CaretDown,Circle,DownloadSimple,File,FloppyDisk,FolderOpen,LinkSimple,LinkSimpleBreak,MouseSimple,X,Cube} from '@phosphor-icons/react'
 import '@fontsource-variable/inter/index.css'
 import './style.css'
 import {demoAsset,readAsset,exportFiles,outputNames,exportGlb,saveBlob,bridge} from './assets'
@@ -14,17 +14,24 @@ import {Eyes} from './Eyes'
 
 const tabs=['Texture','UV Editor','Optimize','LOD Compare','Animation','Eyes']
 const options=values=>values.map(v=>[v,v])
-function ExportPanel({asset,index,notify,busy,setBusy}){
+function ExportPanel({asset,index,notify,busy,setBusy,selected,setSelected}){
   const [result,setResult]=useState(null)
-  const [format,Format]=useState(window.texelDolphinPreview?'glb':'dndmodel'),[limit,Limit]=useState(window.texelDolphinPreview?0:256),[mips,Mips]=useState(2),[all,All]=useState(true),[approximate,Approximate]=useState(false)
-  const ids=all?asset.variants.map((_,i)=>i):[index]
-  const names=outputNames(asset,ids,format),game=format==='dndmodel'
-  const count=ids.length+' model'+(ids.length>1?'s':'')
+  const [format,Format]=useState(window.texelDolphinPreview?'glb':'dndmodel'),[limit,Limit]=useState(window.texelDolphinPreview?0:256),[mips,Mips]=useState(2),[approximate,Approximate]=useState(false)
+  const levels=asset.variants.map((_,i)=>i)
+  const ids=selected??levels
+  const names=outputNames(asset,levels,format),game=format==='dndmodel'
+  const count=ids.length+' model'+(ids.length===1?'':'s')
+  function toggleLevel(i){
+    const next=new Set(ids)
+    if(next.has(i))next.delete(i)
+    else next.add(i)
+    setSelected(levels.filter(j=>next.has(j)))
+  }
   function chooseFormat(f){Format(f);Limit(f==='glb'?0:256)}
-  const materials=new Set(ids.flatMap(i=>asset.variants[i].list.flatMap(m=>m.material)))
+  const materials=new Set(asset.meshes.flatMap(m=>m.material))
   const hasPBR=[...materials].some(m=>m.metalness>0||m.metalnessMap||m.normalMap||m.emissiveMap||m.aoMap||m.roughnessMap||m.emissive?.getHex())
-  const blocked=game&&hasPBR&&!approximate
   async function run(){
+    if(busy||!ids.length)return
     if(!game||bridge){
       setBusy('Preparing '+count+'…')
       try{
@@ -49,18 +56,24 @@ function ExportPanel({asset,index,notify,busy,setBusy}){
       <h3>Textures</h3>
       <Dropdown label="Max size" value={limit} set={Limit} values={[...(game?[]:[[0,'Original']]),...[32,64,128,256,512,1024,...(game?[]:[2048,4096])].map(n=>[n,n+' px'])]}/>
       {game?<Dropdown label="Mip levels" value={mips} set={Mips} values={[[0,'Full chain'],...options([1,2,3,4,5,6,7,8,9])]}/>:<div className="row">Images<span>Embedded</span></div>}
-      {game&&hasPBR&&<><Switch value={approximate} set={Approximate}>Approximate PBR</Switch><p>Use diffuse shading. Normal and metallic effects will be lost on the console.</p></>}
+      {game&&hasPBR&&<><Switch value={approximate} set={Approximate}>Approximate PBR</Switch>
+        <p>{approximate?'Use diffuse shading. Normal and metallic effects will be lost on the console.':'Use native GX materials. Unsupported effects are reported per LOD.'}</p></>}
     </div>
-    <div className="section">
-      <Switch value={all} set={All}>All LODs</Switch>
-    </div>
-    <div className="section outputs">
-      <h3>Output files</h3>
-      {names.map(n=><div key={n} title={n}><File/><span>{n}</span></div>)}
+    <div className="section outputs" role="group" aria-labelledby="export-levels">
+      <h3 id="export-levels">LODs to export</h3>
+      <div className="level-actions">
+        <button onClick={()=>setSelected(null)}>All</button>
+        <button onClick={()=>setSelected([index])} title="Select only the level in the right preview">Current</button>
+        <button onClick={()=>setSelected([])}>None</button>
+      </div>
+      {names.map((name,i)=><label key={name} title={name}>
+        <input type="checkbox" checked={ids.includes(i)} onChange={()=>toggleLevel(i)} aria-label={name}/>
+        <span>{asset.stem}</span>{name.slice(asset.stem.length)}
+      </label>)}
     </div>
     <div className="export-action">
-      <div className="ready">{blocked?<><WarningCircle/>Review materials</>:<><CheckCircle weight="fill"/>{count} ready</>}</div>
-      <button className="primary" onClick={run} disabled={busy||blocked}><DownloadSimple/>Export {count}</button>
+      <p role="status">{ids.length} of {levels.length} selected</p>
+      <button className="primary" onClick={run} disabled={!!busy||!ids.length}><DownloadSimple/>Export {count}</button>
     </div>
     {result&&<ExportResults result={result} close={()=>setResult(null)}/>}
   </aside>
@@ -73,6 +86,7 @@ function App(){
   const [drag3D,setDrag3D]=useState(false)
   const views=useRef({linked:true}).current,file=useRef(),timer=useRef(),history=useRef({past:[],future:[]}).current
   const [draft,setDraft]=useState(null)
+  const [selected,setSelected]=useState(null)
   const projectFile=useRef()
   const [brush,setBrush]=useState(null)
   const [,refreshBrush]=React.useReducer(n=>n+1,0)
@@ -99,7 +113,7 @@ function App(){
   function finishOptimization(result,level){
     setDraft(null)
     if(!result){setTab(draft.previousTab);return}
-    const show=(a,i)=>{setAsset(a);Index(i);Left(0)}
+    const show=(a,i)=>{setAsset(a);setSelected(null);Index(i);Left(0)}
     record({undo:()=>show(asset,index),redo:()=>show(result,level)})
     setTab(3)
     Wb(false)
@@ -153,7 +167,7 @@ function App(){
       const next=restored?.session?{...newDraft(data,restored.session),previousTab:workspace.tab,restored:true}:null
       // Replace the live document only after all layers and regions validate.
       history.past.length=history.future.length=0
-      Left(workspace.left);Index(workspace.index);setAsset(data);setDrag3D(false);Distance(2)
+      Left(workspace.left);Index(workspace.index);setAsset(data);setSelected(null);setDrag3D(false);Distance(2)
       setBrush(null);setDraft(next);setTab(next?2:workspace.tab);update()
       if(project)notify(next?'Project opened · Continue marking priorities.':'Project opened · '+project.name)
       else if(files)notify(data.variants.length+' detail level'+(data.variants.length>1?'s':'')+' loaded')
@@ -240,7 +254,7 @@ function App(){
           <div>{[.5,1,2,4,8].map(n=><button key={n} onClick={()=>changeDistance(n)}>{n/2}×</button>)}</div></div></div>
         </div>
       </div>
-      <ExportPanel {...{asset,index,notify,busy}} setBusy={Busy}/>
+      <ExportPanel {...{asset,index,notify,busy,selected,setSelected}} setBusy={Busy}/>
       </>:draft?<Optimizer key={asset.root.uuid} {...{draft,notify,update,rev,views}} finish={finishOptimization}/>:<Editor {...{asset,index,rev,record,notify,update:()=>views.edit?.render(),drag3D,setDrag3D,brush,setBrush,refreshBrush,leaveBrush}} editing={tab===1}>
         <Viewport {...state} slot="edit" index={index} choose={i=>{if(leaveBrush())Index(i)}} wire={we} setWire={We}/>
       </Editor>}

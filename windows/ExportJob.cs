@@ -73,7 +73,7 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
 
     (byte[] package,long budget,string log) CompileLevel(byte[] model)
     {
-        var eyes=CheckEmbedded(model);
+        var eyes=CheckEmbedded(model,out bool needsGx);
         // Keep compiler output isolated even when a previous process failed.
         var temp=Directory.CreateTempSubdirectory("texeldolphin-");
         try
@@ -86,6 +86,7 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
                 ArgumentList={"model",input,output,"--texture-limit",limit.ToString(),"--mip-levels",mips.ToString()}
             };
             if(approximate) info.ArgumentList.Add("--allow-material-approximation");
+            else if(needsGx) info.ArgumentList.Add("--compile-gx-materials");
             using var process=Process.Start(info) ?? throw new IOException("Cannot start the asset compiler.");
             var errors=process.StandardError.ReadToEndAsync();
             if(!process.WaitForExit(120000))
@@ -95,7 +96,13 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
                 throw new TimeoutException("Compilation timed out.");
             }
             string log=errors.GetAwaiter().GetResult().Trim();
-            if(process.ExitCode!=0) throw new InvalidDataException(log.Length>0?log:$"Compiler exited with code {process.ExitCode}.");
+            if(process.ExitCode!=0)
+            {
+                if(!approximate&&(log.Contains("normalTexture")||log.Contains("PBR material requires")))
+                    log+="\nBake the unsupported effects or enable Approximate PBR to use diffuse shading.";
+                throw new InvalidDataException(log.Length>0?log:$"Compiler exited with code {process.ExitCode}.");
+            }
+            if(needsGx&&!approximate)log="Native GX materials (DNMD v2)\n"+log;
             byte[] package=File.ReadAllBytes(output);
             int Word(int i)=>BinaryPrimitives.ReadInt32BigEndian(package.AsSpan(i,4));
             if(Word(0)!=0x444e444d||Word(8)!=package.Length||Word(12)!=6)throw new InvalidDataException("Invalid DolphinDotNet model header.");
@@ -122,11 +129,16 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
         finally{temp.Delete(true);}
     }
 
-    static byte[]? CheckEmbedded(byte[] data)
+    static byte[]? CheckEmbedded(byte[] data,out bool needsGx)
     {
         if(data.Length<24 || !data.AsSpan(0,4).SequenceEqual("glTF"u8))throw new InvalidDataException("Expected GLB.");
         int length=BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(12,4));
         using var doc=JsonDocument.Parse(data.AsMemory(20,length));
+        // Inspect the actual exported level. Only secondary maps and emission
+        // need the newer material records. Keep ordinary diffuse files on v1.
+        needsGx=doc.RootElement.TryGetProperty("materials",out var materials)&&materials.EnumerateArray().Any(m=>
+            m.TryGetProperty("emissiveTexture",out _)||m.TryGetProperty("occlusionTexture",out _)||
+            m.TryGetProperty("emissiveFactor",out var color)&&color.EnumerateArray().Any(c=>c.GetSingle()>0));
         foreach(string key in new[]{"buffers","images"})
             if(doc.RootElement.TryGetProperty(key,out var refs))
                 foreach(var item in refs.EnumerateArray())
