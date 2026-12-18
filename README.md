@@ -73,13 +73,19 @@ The preset IDs, face patches, joint fits, polygon shapes and colors come from [A
 
 **Ctrl+S** writes a GLB with the corrected transforms, animation keys and skin binding. Use **LOD Compare** to export individual GLBs or compile DolphinDotNet models. Scrubbing only previews a pose and never replaces an animation with a still frame. FBX is an import format.
 
+### Choose which LODs to export
+
+In **LOD Compare → LODs to export**, check the filenames you want. **All** selects every level, **None** clears the list and **Current** selects only the level in the right viewport. Changing the preview or switching between DolphinDotNet and glTF keeps your choices. Opening a model or applying a new optimization selects all levels again.
+
+Leave **Approximate PBR** off to use native GX materials. Compatible Emission and Occlusion maps use [DolphinDotNet's DNMD v2 format](https://github.com/capz/DolphinDotNet/blob/9dcc4b6d111b109860be294820d0b14b21b8eced/docs/phase2-materials.md), which requires a v2-capable runtime. Simple diffuse models keep the original format. Maps on one material must use matching UVs and transforms. If a level requires normal mapping or metallic/roughness effects, bake those effects or retry that level with **Approximate PBR** on to accept diffuse shading.
+
 ### Find your exported models
 
 After **Apply optimization**, go to **LOD Compare**, choose **DolphinDotNet** and click **Export**. Choose a parent directory. TexelDolphin creates a timestamped subfolder inside it. The results stay on screen until you close them. Click **Open output folder** to go straight to the files.
 
 [![Two levels saved and a third rejected by the compiler](docs/export-partial.png)](docs/export-partial.png)
 
-Each selected LOD is attempted independently. If LOD 1 fails, LODs 0, 2 and 3 can still save under their original numbers. The dialog and `Export.txt` list the failed file and its error. If every level fails, the dialog lists the errors and no new folder is created. To retry one level, select it in the right viewport, turn off **All LODs** and export again. Earlier export folders remain unchanged.
+Each selected LOD is attempted independently. If LOD 1 fails, LODs 0, 2 and 3 can still save under their original numbers. The dialog and `Export.txt` list the failed file and its error. If every level fails, the dialog lists the errors and no new folder is created. To retry one level, select it in the right viewport, click **Current** and export again. Earlier export folders remain unchanged.
 
 A warning about how much Critical detail fits at 32 px describes texture quality. You can apply the preview and export that level. If **Apply optimization** is disabled because regions cannot fit, increase the texture size, reduce **Critical minimum** or protect fewer regions.
 
@@ -96,7 +102,7 @@ A warning about how much Critical detail fits at 32 px describes texture quality
 3. Keep **Link priorities** on to transfer new strokes between levels. For different geometry the editor uses nearby surfaces facing the same way. Check each result, especially around thin parts or details that disappear at a distance. Turn linking off to override only the selected level.
 4. Compare the **Model** with the source, use **Atlas** to inspect the actual pixels and priority outlines, or choose **All LODs** to see all outputs together. The texture budget sums RGBA8 image sizes before mipmaps. The bar shows the selected level's packed area, excluding padding. For one image per level the four default sizes total 340 KiB. Multiple maps and separate materials can require more.
 5. **Critical minimum** reserves the long side of each protected region in pixels. The packer first tries to keep source resolution. If a region must shrink, check the lowest retained linear resolution reported and confirm before applying. If the minimum cannot fit, increase the size, lower the minimum or protect fewer areas. **Fix seams** blends small opaque color differences on Base color and Emission. Padding stays active independently.
-6. During preview, Ctrl+Z and Ctrl+Y step through strokes and settings. **Cancel** discards the preview. **Apply optimization** updates all levels as one undoable edit and opens LOD Compare. Ctrl+S embeds all levels in a GLB. Export with **All LODs** for separate files. Leave the DolphinDotNet limit at 256 px and check the mip count so compilation preserves the intended sizes.
+6. During preview, Ctrl+Z and Ctrl+Y step through strokes and settings. **Cancel** discards the preview. **Apply optimization** updates all levels as one undoable edit and opens LOD Compare. Ctrl+S embeds all levels in a GLB. Use **LODs to export** for separate files. Leave the DolphinDotNet limit at 256 px and check the mip count so compilation preserves the intended sizes.
 
 Each level uses its own original images. [Save a project](#save-and-resume-a-project) to keep the master and priorities available across sessions.
 
@@ -223,7 +229,7 @@ python3 tests/optimize.py "$out/optimize" release/TexelDolphin/web "$out/Emissio
 python3 tests/projects.py "$out/projects" release/TexelDolphin/web "$out/Emission_LODs.fbx"
 ```
 
-To check partial exports with the real compiler on Linux, build the compiler and test bridge into the same folder and run the packaged editor checks. The script simulates the Windows picker and Explorer request, then checks the files, report and persistent dialog.
+To check partial exports with the real compiler on Linux, build the compiler and test bridge into the same folder and run the packaged editor checks. The script simulates the Windows picker and Explorer request, then checks the selected GLB and DolphinDotNet outputs, GX material records, approximation, report and persistent dialog.
 
 ```bash
 dotnet build ../DolphinDotNet/tools/DolphinDotNet.Assets/DolphinDotNet.Assets.csproj -c Release -o "$out/compiler"
