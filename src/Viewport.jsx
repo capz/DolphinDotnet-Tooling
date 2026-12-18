@@ -7,6 +7,7 @@ import {ArrowsOutCardinal,ArrowsClockwise,FrameCorners,Polygon,SelectionAll} fro
 import {scopedScene} from './assets'
 import {ModelBrush} from './FeatherBrush'
 import {viewportInput} from './viewportInput'
+import {createEyeMesh} from './eyeMesh.js'
 
 export function displayPositions(mesh){
   const {position}=mesh.geometry.attributes
@@ -20,11 +21,12 @@ export function displayPositions(mesh){
   return attr
 }
 
-function studio(canvas,asset,withAxes=false) {
+function studio(canvas,asset,slot) {
+  const previewLod=slot==='a'||slot==='b'||slot==='thumbnail'
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,preserveDrawingBuffer:true})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(26,1,.02,120)
-  const axes=withAxes?new ViewHelper(camera,{
+  const axes=slot!=='thumbnail'?new ViewHelper(camera,{
     offsetWidth:128,offsetHeight:128,
     getBoundingClientRect:()=>{const r=canvas.getBoundingClientRect();return {left:r.left,top:r.bottom-128,right:r.left+128,bottom:r.bottom}}
   }):null
@@ -71,7 +73,7 @@ function studio(canvas,asset,withAxes=false) {
   ground.position.y=-extent.y/2-.012
   scene.add(ground)
   const overlay=new T.MeshBasicMaterial({wireframe:true,color:0xfff5ec,transparent:true,opacity:.37,depthWrite:false})
-  let model,wire=false,highlight,clearDecoration,drawOverlay
+  let model,wire=false,highlight,clearDecoration,drawOverlay,eyes
   function select(index,brush,decorate){
     clearDecoration?.()
     highlight?.geometry.dispose()
@@ -83,6 +85,12 @@ function studio(canvas,asset,withAxes=false) {
     brush?.display(model)
     clearDecoration=decorate?.(model)
     stage.add(model)
+    // Keep the eye mesh separate from the model used for editing and export.
+    if(previewLod&&asset.eyes){
+      eyes??=createEyeMesh(asset)
+      eyes.update(asset.eyes)
+      stage.add(eyes.mesh)
+    }
   }
   function mark(selection){
     if(highlight){
@@ -132,7 +140,7 @@ function studio(canvas,asset,withAxes=false) {
     drawOverlay?.()
   }
   return {renderer,camera,axes,fit,select,render,mark,stage,setOverlay:fn=>drawOverlay=fn,setWire:v=>wire=v,
-    dispose:()=>{clearDecoration?.();axes?.dispose();ground.geometry.dispose();ground.material.dispose();overlay.dispose();env.dispose();renderer.dispose()}}
+    dispose:()=>{clearDecoration?.();eyes?.dispose();axes?.dispose();ground.geometry.dispose();ground.material.dispose();overlay.dispose();env.dispose();renderer.dispose()}}
 }
 
 export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,selection,onTextureDrag,stopTextureDrag,brush,decorate,brushRadius,children}){
@@ -143,7 +151,7 @@ export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,
   const mapping=!!onTextureDrag
   useEffect(()=>{
     const el=canvas.current
-    const s=studio(el,asset,true),controls=new OrbitControls(s.camera,el)
+    const s=studio(el,asset,slot),controls=new OrbitControls(s.camera,el)
     controls.minDistance=.2;controls.maxDistance=40
     controls.mouseButtons.RIGHT=T.MOUSE.PAN
     const v=viewer.current={...s,controls,reset(){
@@ -212,7 +220,7 @@ export function useThumbnails(asset,rev,scale=1){
   const [images,setImages]=useState([])
   useEffect(()=>{
     const run=setTimeout(()=>{
-      const canvas=document.createElement('canvas'),s=studio(canvas,asset)
+      const canvas=document.createElement('canvas'),s=studio(canvas,asset,'thumbnail')
       s.renderer.setPixelRatio(1);s.renderer.setSize(230*scale,194*scale,false);s.camera.aspect=230/194
       s.fit(1.1)
       setImages(asset.variants.map((v,i)=>{

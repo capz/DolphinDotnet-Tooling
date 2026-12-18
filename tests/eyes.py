@@ -1,5 +1,5 @@
 """Use the actual AnimalTown wolf GLB, optionally followed by the spaniel GLB."""
-import sys
+import base64,json,struct,sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 
@@ -36,6 +36,26 @@ with sync_playwright() as pw:
         page.mouse.move(900,65)
         page.wait_for_timeout(280)
         page.screenshot(path=out/(name+'.png'))
+    def check_eyes(selector,count,assigned=True):
+        # The wolf's embedded artwork has brown eyes. Only the assigned
+        # Penguin mesh contributes turquoise pixels to the upper face.
+        views=page.locator(selector)
+        expect(views).to_have_count(count,timeout=35000)
+        pixels=views.evaluate_all('''async elements=>Promise.all(elements.map(async el=>{
+            if(el.decode)await el.decode()
+            const canvas=document.createElement('canvas')
+            const w=canvas.width=el.naturalWidth||el.width,h=canvas.height=el.naturalHeight||el.height
+            const ctx=canvas.getContext('2d')
+            ctx.drawImage(el,0,0)
+            const data=ctx.getImageData(0,0,w,h/2).data
+            let n=0
+            for(let i=0;i<data.length;i+=4){
+                const r=data[i],g=data[i+1],b=data[i+2]
+                if(r<90&&g>100&&b>110&&Math.abs(g-b)<34&&g-r>45)n++
+            }
+            return n
+        }))''')
+        assert all((n>4 if assigned else n==0) for n in pixels),(selector,pixels)
     def saved(project=False):
         with page.expect_download() as save:page.keyboard.press('Control+Shift+s' if project else 'Control+s')
         raw=save.value.path().read_bytes()
@@ -50,6 +70,9 @@ with sync_playwright() as pw:
     page.goto('https://texeldolphin.local/index.html',wait_until='networkidle')
     page.locator('.filmstrip img').first.wait_for()
     load('Wolf.glb',source.read_bytes())
+    btn('LOD Compare').click()
+    check_eyes('.pair .viewport canvas',2,False)
+    check_eyes('.filmstrip img',1,False)
     btn('Eyes').click()
     expect(option('Head joint')).to_have_value('Jaw')
     shot('stock')
@@ -117,6 +140,47 @@ with sync_playwright() as pw:
     (out/'eyes-export.json').write_text(page.evaluate('JSON.stringify(window.exportJob)'))
     assert page.evaluate('Object.keys(window.exportJob.files).length')==1
     print('Placement, approval order, undo, redo, project, GLB and compiler handoff passed.',flush=True)
+    check_eyes('.pair .viewport canvas',2)
+    # Previewing a different style is temporary. All LODs use the default.
+    load('Wolf.tdproj',project)
+    btn('Preview Wolf').click()
+    btn('Optimize').click()
+    expect(btn('Apply optimization')).to_be_enabled(timeout=35000)
+    check_eyes('.pair .viewport canvas',2)
+    check_eyes('.size-strip img',4)
+    shot('optimizer-model')
+    btn('All LODs').click()
+    check_eyes('.all-levels img',4)
+    shot('optimizer-all')
+    # Paint the underlying textured face through the screen-right iris.
+    btn('Polygon').click()
+    page.mouse.click(303,358)
+    expect(page.get_by_title('Undo',exact=True)).to_be_enabled()
+    page.keyboard.press('Control+z')
+    expect(btn('Apply optimization')).to_be_enabled(timeout=35000)
+    btn('Apply optimization').click()
+    page.keyboard.press('Escape')
+    option('Level of detail b').select_option('3')
+    check_eyes('.pair .viewport canvas',2)
+    check_eyes('.filmstrip img',4)
+    shot('compare')
+    load('Wolf-optimized.tdproj',saved(True))
+    check_eyes('.pair .viewport canvas',2)
+    check_eyes('.filmstrip img',4)
+    page.evaluate('window.exportJob=null')
+    if page.locator('.export-action button').is_disabled():page.get_by_role('switch',name='Approximate PBR').check()
+    page.locator('.export-action button').click()
+    page.wait_for_function('window.exportJob != null')
+    job=page.evaluate('window.exportJob')
+    assert len(job['files'])==4
+    for data in job['files'].values():
+        glb=base64.b64decode(data)
+        doc=json.loads(glb[20:20+struct.unpack_from('<I',glb,12)[0]])
+        assert len(doc['meshes'])==1
+        profile=base64.b64decode(doc['asset']['extras']['animalTownEyes'])
+        assert profile[8:11]==bytes([6,20,5]) and int.from_bytes(profile[38:40],'big')==764
+    (out/'eyes-lod-export.json').write_text(json.dumps(job))
+    print('Assigned eyes on every preview, priority picking and four clean LOD exports passed.',flush=True)
     if len(sys.argv)>3:
         load('villager_cockerspaniel.glb',Path(sys.argv[3]).read_bytes())
         btn('Eyes').click()

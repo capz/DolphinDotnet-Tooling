@@ -1,7 +1,8 @@
 import * as T from 'three'
 import {applyRig,bonesOf,motionPlayer} from './rig.js'
 import {catalog} from './eyeProfile.js'
-import {eyeTriangles,opening} from './eyeGeometry.js'
+import {opening} from './eyeGeometry.js'
+import {createEyeMesh} from './eyeMesh.js'
 
 const point=(x,y,z)=>new T.Vector3(x,y,z)
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
@@ -10,32 +11,12 @@ export function place(p,index,fields){
   return {...p,eyes:p.eyes.map((e,i)=>p.mirror||i===index?{...e,...fields}:e)}
 }
 
-// Match AnimalTown.Tools.Prepare. Skinned positions already use the joint
-// palette, so applying the skinned mesh node a second time changes the fit.
-function bounds(asset){
-  const box=new T.Box3()
-  for(const mesh of asset.meshes){
-    const g=mesh.geometry
-    if(!g.boundingBox)g.computeBoundingBox()
-    box.union(mesh.isSkinnedMesh?g.boundingBox:g.boundingBox.clone().applyMatrix4(mesh.matrixWorld))
-  }
-  return box
-}
-
 export function eyeView(view,asset,state){
   const {stage,camera,controls}=view,root=stage.children[0]
   const player=motionPlayer(root,applyRig(root,asset.clips,asset.rig))
-  const box=bounds(asset),center=box.getCenter(point()),unit=(box.max.y-box.min.y)/1000||.001
-  const toModel=new T.Matrix4().makeScale(unit,unit,unit).setPosition(center.x,box.min.y,center.z)
+  const eyes=createEyeMesh(asset),{mesh,unit,toModel}=eyes
   const toWorld=stage.matrixWorld.clone().multiply(toModel),inverse=stage.matrixWorld.clone().invert()
   const bones=new Map(bonesOf(root).map(b=>[b.name,{node:b,bind:b.matrixWorld.clone().invert().multiply(toWorld)}]))
-  const geometry=new T.BufferGeometry(),color=new T.Color()
-  const positions=new T.Float32BufferAttribute(new Float32Array(384*3),3)
-  const colors=new T.Float32BufferAttribute(new Float32Array(384*3),3)
-  geometry.setAttribute('position',positions)
-  geometry.setAttribute('color',colors)
-  const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false}))
-  mesh.frustumCulled=false
   stage.add(mesh)
   const canvas=view.renderer.domElement,overlay=document.createElement('canvas')
   overlay.className='bone-overlay'
@@ -149,17 +130,7 @@ export function eyeView(view,asset,state){
       const local=inverse.clone().multiply(transform)
       const elapsed=performance.now()-blinkAt
       const open=opening(look,elapsed<250?3850+elapsed:clock,gaze)
-      let n=0
-      function add([x,y,z,rgb]){
-        const v=point(x,y,z).applyMatrix4(local)
-        positions.setXYZ(n,v.x,v.y,v.z)
-        color.setRGB(rgb[0]/255,rgb[1]/255,rgb[2]/255,T.SRGBColorSpace)
-        colors.setXYZ(n++,color.r,color.g,color.b)
-      }
-      eyeTriangles(p,look,0,gaze,open,add)
-      eyeTriangles(p,look,1,gaze,open,add)
-      geometry.setDrawRange(0,n)
-      positions.needsUpdate=colors.needsUpdate=true
+      eyes.update(p,look,gaze,open,local)
     }
     view.render()
   }
@@ -189,6 +160,6 @@ export function eyeView(view,asset,state){
   return {frame,refresh,blink(){blinkAt=performance.now();refresh()},dispose(){
     observer.disconnect();view.cancelDrag?.();cancelAnimationFrame(frameId)
     delete view.rigPick;view.setOverlay(null);player.dispose()
-    overlay.remove();mesh.removeFromParent();geometry.dispose();mesh.material.dispose()
+    overlay.remove();eyes.dispose()
   }}
 }

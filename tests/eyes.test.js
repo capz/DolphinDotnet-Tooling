@@ -1,8 +1,37 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import * as T from 'three'
 import {catalog,identify,faceFit,encodeFit,decodeFit,checkFit} from '../src/eyeProfile.js'
 import {eyeTriangles,opening} from '../src/eyeGeometry.js'
 import {place} from '../src/eyeView.js'
+import {createEyeMesh} from '../src/eyeMesh.js'
+
+test('LOD eyes match the assigned preset and independent placement in the resting Eyes view',()=>{
+  const body=new T.Mesh(new T.BoxGeometry(1,2,1))
+  body.position.set(1,2,3)
+  body.updateMatrixWorld()
+  const eyes=createEyeMesh({meshes:[body]})
+  const profile=place({...faceFit(20,['Jaw']),approved:[6,20],mirror:false},1,{size:31,y:708,depth:160})
+  const snapshot=()=>{
+    const {attributes,drawRange}=eyes.mesh.geometry
+    return [attributes.position,attributes.color].map(a=>a.array.slice(0,drawRange.count*3))
+  }
+  eyes.update(profile)
+  const lod=snapshot()
+  eyes.update(profile,6,0,opening(6,0,0),new T.Matrix4().makeScale(.002,.002,.002).setPosition(1,1,3))
+  assert.deepEqual(snapshot(),lod)
+  eyes.update({...profile,approved:[20,6]})
+  assert.notDeepEqual(snapshot(),lod)
+  eyes.update(place(profile,1,{depth:140}))
+  assert.notDeepEqual(snapshot()[0],lod[0])
+  const hits=[]
+  eyes.mesh.raycast(new T.Raycaster(),hits)
+  assert.deepEqual(hits,[])
+  const group=new T.Group()
+  group.add(eyes.mesh)
+  eyes.dispose()
+  assert.equal(group.children.length,0)
+})
 
 test('all AnimalTown face fits round-trip with the game’s eye IDs and joints',()=>{
   assert.equal(catalog.length,22)

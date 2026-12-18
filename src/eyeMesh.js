@@ -1,0 +1,47 @@
+import * as T from 'three'
+import {eyeTriangles,opening} from './eyeGeometry.js'
+
+// Share the Eyes tab's bind frame across LODs. A coarser silhouette or a
+// smaller atlas must not change the unit used for the saved placement.
+export function createEyeMesh(asset){
+  const box=new T.Box3()
+  for(const mesh of asset.meshes){
+    const g=mesh.geometry
+    if(!g.boundingBox)g.computeBoundingBox()
+    // AnimalTown.Tools.Prepare already applies the joint palette to skinned
+    // positions. Only rigid geometry needs its node transform here.
+    box.union(mesh.isSkinnedMesh?g.boundingBox:g.boundingBox.clone().applyMatrix4(mesh.matrixWorld))
+  }
+  const center=box.getCenter(new T.Vector3()),unit=(box.max.y-box.min.y)/1000||.001
+  const toModel=new T.Matrix4().makeScale(unit,unit,unit).setPosition(center.x,box.min.y,center.z)
+  const geometry=new T.BufferGeometry(),color=new T.Color(),v=new T.Vector3()
+  const positions=new T.Float32BufferAttribute(new Float32Array(384*3),3)
+  const colors=new T.Float32BufferAttribute(new Float32Array(384*3),3)
+  geometry.setAttribute('position',positions)
+  geometry.setAttribute('color',colors)
+  const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false}))
+  mesh.frustumCulled=false
+  mesh.raycast=()=>{} // Keep priority painting on the underlying villager.
+
+  // LOD previews use the game's fallback in its resting expression. The
+  // interactive Eyes tab supplies the current pose, gaze and blink instead.
+  function update(p,look=p.approved[0],gaze=0,open=opening(look,0,gaze),local=toModel){
+    let n=0
+    function add([x,y,z,rgb]){
+      v.set(x,y,z).applyMatrix4(local)
+      positions.setXYZ(n,v.x,v.y,v.z)
+      color.setRGB(rgb[0]/255,rgb[1]/255,rgb[2]/255,T.SRGBColorSpace)
+      colors.setXYZ(n++,color.r,color.g,color.b)
+    }
+    eyeTriangles(p,look,0,gaze,open,add)
+    eyeTriangles(p,look,1,gaze,open,add)
+    geometry.setDrawRange(0,n)
+    positions.needsUpdate=colors.needsUpdate=true
+  }
+  function dispose(){
+    mesh.removeFromParent()
+    geometry.dispose()
+    mesh.material.dispose()
+  }
+  return {mesh,unit,toModel,update,dispose}
+}
