@@ -7,6 +7,7 @@ import {ArrowsOutCardinal,ArrowsClockwise,FrameCorners,Polygon,SelectionAll} fro
 import {scopedScene} from './assets'
 import {ModelBrush} from './FeatherBrush'
 import {viewportInput} from './viewportInput'
+import {activeTint,tintValues,tintCover} from './tints.js'
 import {createEyeMesh} from './eyeMesh.js'
 
 export function displayPositions(mesh){
@@ -22,7 +23,7 @@ export function displayPositions(mesh){
 }
 
 function studio(canvas,asset,slot) {
-  const previewLod=slot==='a'||slot==='b'||slot==='thumbnail'
+  const previewLod=slot==='a'||slot==='b'||slot==='thumbnail'||slot==='tints'
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,preserveDrawingBuffer:true})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(26,1,.02,120)
@@ -74,7 +75,29 @@ function studio(canvas,asset,slot) {
   scene.add(ground)
   const overlay=new T.MeshBasicMaterial({wireframe:true,color:0xfff5ec,transparent:true,opacity:.37,depthWrite:false})
   let model,wire=false,highlight,clearDecoration,drawOverlay,eyes
+  const uniform={value:new T.Vector4()},materials=new Map()
+  function setTint(tint){
+    uniform.value.fromArray(tintValues(tint)).multiplyScalar(1/255)
+    if(eyes)eyes.update(tintCover(asset.eyes,tint))
+  }
+  function previewMaterial(source){
+    if(materials.has(source))return materials.get(source)
+    const preview=source.clone()
+    preview.onBeforeCompile=shader=>{
+      shader.uniforms.approvedTint=uniform
+      shader.fragmentShader='uniform vec4 approvedTint;\n'+shader.fragmentShader.replace(
+        '#include <colorspace_fragment>',
+        '#include <colorspace_fragment>\n gl_FragColor.rgb=mix(gl_FragColor.rgb,approvedTint.rgb,approvedTint.a);')
+    }
+    materials.set(source,preview)
+    return preview
+  }
+  function releaseMaterials(){
+    materials.forEach(m=>m.dispose())
+    materials.clear()
+  }
   function select(index,brush,decorate){
+    releaseMaterials()
     clearDecoration?.()
     highlight?.geometry.dispose()
     highlight?.material.dispose()
@@ -82,15 +105,18 @@ function studio(canvas,asset,slot) {
     stage.clear()
     model=scopedScene(asset,index)
     model.traverse(o=>{if(o.isLight||o.isCamera)o.visible=false})
+    if(previewLod||slot==='rig'||slot==='eyes')model.traverse(o=>{
+      if(o.isMesh)o.material=Array.isArray(o.material)?o.material.map(previewMaterial):previewMaterial(o.material)
+    })
     brush?.display(model)
     clearDecoration=decorate?.(model)
     stage.add(model)
     // Keep the eye mesh separate from the model used for editing and export.
     if(previewLod&&asset.eyes){
       eyes??=createEyeMesh(asset)
-      eyes.update(asset.eyes)
       stage.add(eyes.mesh)
     }
+    setTint(activeTint(asset))
   }
   function mark(selection){
     if(highlight){
@@ -139,11 +165,11 @@ function studio(canvas,asset,slot) {
     }
     drawOverlay?.()
   }
-  return {renderer,camera,axes,fit,select,render,mark,stage,setOverlay:fn=>drawOverlay=fn,setWire:v=>wire=v,
-    dispose:()=>{clearDecoration?.();eyes?.dispose();axes?.dispose();ground.geometry.dispose();ground.material.dispose();overlay.dispose();env.dispose();renderer.dispose()}}
+  return {renderer,camera,axes,fit,select,render,setTint,mark,stage,setOverlay:fn=>drawOverlay=fn,setWire:v=>wire=v,
+    dispose:()=>{releaseMaterials();clearDecoration?.();eyes?.dispose();axes?.dispose();ground.geometry.dispose();ground.material.dispose();overlay.dispose();env.dispose();renderer.dispose()}}
 }
 
-export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,selection,onTextureDrag,stopTextureDrag,brush,decorate,brushRadius,children}){
+export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,selection,onTextureDrag,stopTextureDrag,brush,decorate,brushRadius,children,tint}){
   const canvas=useRef(),viewer=useRef(),[pan,setPan]=useState(false)
   const ring=useRef()
   const info=useRef()
@@ -190,6 +216,9 @@ export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,
     if(mapping)setPan(false)
   },[mapping,index])
   useEffect(()=>{viewer.current.select(index,brush,decorate);viewer.current.render()},[index,rev,brush,brush?.original,brush?.shared,selection?.mesh.geometry,decorate])
+  useEffect(()=>{
+    if(slot==='tints'){viewer.current.setTint(tint);viewer.current.render()}
+  },[tint,index,rev,slot])
   useEffect(()=>{if(brush)viewer.current.render()},[brush,brush?.version])
   useEffect(()=>{viewer.current.mark(selection);viewer.current.render()},[selection,index,rev])
   useEffect(()=>{viewer.current.setWire(wire);viewer.current.render()},[wire])

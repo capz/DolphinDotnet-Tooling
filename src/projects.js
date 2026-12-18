@@ -1,3 +1,4 @@
+import {checkTints} from './tints.js'
 import * as T from 'three'
 import {demoAsset,readAsset,mats,slots} from './assets.js'
 import {appliedOptimization,destination,optimizerSession,remember} from './atlasBaker.js'
@@ -59,8 +60,9 @@ export async function saveProject(asset,draft,workspace){
   // rather than silently dropping corrections when saving it again.
   const playback=workspace.tab===4?asset.playback:undefined
   const eyes=asset.eyes?checkFit(asset.eyes,bonesOf(asset.root).map(b=>b.name)):undefined
-  const version=eyes||workspace.tab===5?3:rig||workspace.tab===4?2:1
-  return writer.finish({inputs:inputs||[],demo:current.demo,stages,pending,workspace,rig,playback,eyes},version)
+  const tints=asset.tints?.length?checkTints(asset.tints):undefined
+  const version=tints||workspace.tab===6?4:eyes||workspace.tab===5?3:rig||workspace.tab===4?2:1
+  return writer.finish({inputs:inputs||[],demo:current.demo,stages,pending,workspace,rig,playback,eyes,tints,tintSlot:tints?asset.tintSlot:undefined},version)
 }
 
 // Recover duplicated corners from the original triangle order. No position,
@@ -155,7 +157,9 @@ export async function openProject(file){
     remember(asset,session,session.config,session.view,stage.edited)
   }
   const {tab,index,left}=workspace
-  if(![0,1,3,4,5].includes(tab)||![index,left].every(i=>Number.isInteger(i)&&i>=0&&i<asset.variants.length))invalid()
+  if(![0,1,3,4,5,6].includes(tab)||![index,left].every(i=>Number.isInteger(i)&&i>=0&&i<asset.variants.length))invalid()
+  asset.tints=checkTints(reader.document.tints??[])
+  asset.tintSlot=asset.tints.some(t=>t.slot===reader.document.tintSlot)?reader.document.tintSlot:0
   if(reader.document.eyes)asset.eyes=checkFit(reader.document.eyes,bonesOf(asset.root).map(b=>b.name))
   asset.rig=validateRig(asset,reader.document.rig)
   const playback=reader.document.playback
