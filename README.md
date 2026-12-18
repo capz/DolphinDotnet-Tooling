@@ -142,20 +142,23 @@ On this 512 × 512 test panel, moving the right two triangles 16 pixels exposes 
 
 ### Feathering a color transition in 3D
 
-[Pick two regions](docs/feather-pick.png) · [Before painting](docs/feather-brush.png) · [Preview the blend](docs/feather-review.png) · [Shared FBX texture](docs/feather-linked.png)
+[Edge blend](docs/feather-edge.png) · [After applying](docs/feather-edge-applied.png) · [Pick two regions](docs/feather-pick.png) · [Shared FBX texture](docs/feather-linked.png)
 
 Use **Texture → Feather brush** when the artwork lines up but a color change still reveals the join. Select **Emission** or **Base color** on the mesh. An Emission-only model needs no additional image. The brush edits just the chosen texture at its current resolution and leaves the UVs in place. All processing happens locally without AI.
 
-1. Choose how to get the color.
-   - **[Pick color](docs/feather-picked-color.png)** lets you click one opaque pixel in **Texture preview**. The crosshair marks the pixel and the swatch shows its exact hex color. **Sample texture** picks again and recolors all preview strokes. Apply the first color before painting with another.
+1. Choose a mode.
+   - **Edge** opens by default. Hover over the join in 3D until the edge lights up in lavender. Click once to sample both sides along the entire edge and preview the blend. The texture preview shows where each side lands. Clicking another edge replaces the preview. Apply first to keep the current blend.
    - **Two regions** uses a patch on each side of the join in 3D. Pick away from outlines, highlights and decals. Click a swatch to sample that side again before painting. **Both sides** meets in the middle. **Match A to B** keeps B as the reference. **Match B to A** keeps A as the reference.
-2. Left-drag along the join. Within a single UV island, follow the color transition. Between two islands, the brush follows their shared model edge. The two half circles in the texture preview show where the stroke lands. Alt + left drag orbits, right drag pans and the wheel zooms.
-3. Set **Radius** in texture pixels (2–128, default 24) and **Strength** (1–100%, default 80%). Use **Show original** to compare in both views.
+   - **[Pick color](docs/feather-picked-color.png)** lets you click one opaque pixel in **Texture preview**. The crosshair marks the pixel and the swatch shows its exact hex color. **Sample texture** picks again and recolors all preview strokes. Apply the first color before painting with another.
+2. In **Two regions** or **Pick color**, left-drag along the join. Within a single UV island, follow the color transition. Between two islands, the brush follows their shared model edge. The two half circles in the texture preview show where the stroke lands. Alt + left drag orbits, right drag pans and the wheel zooms.
+3. Set **Radius** in texture pixels (2–128, default 24) and **Strength** (1–100%, default 100% for Edge and 80% for manual painting). Use **Show original** to compare in both views.
 4. By default, only the selected mesh gets a new texture. If other meshes or LODs share it, enable **All linked meshes** to update those too. **Apply blend** commits the preview in one undoable edit. **Cancel** discards it.
 
-Esc cancels an active stroke. Ctrl+Z and Ctrl+Y step through the most recent 25 preview strokes. Older strokes keep their painted footprint. After applying, Ctrl+Z restores the original texture and mesh links. Apply or cancel before changing tools, switching LODs or saving.
+Esc cancels an active stroke. Ctrl+Z and Ctrl+Y step through the most recent 25 edge selections or preview strokes. Older manual strokes keep their painted footprint. After applying, Ctrl+Z restores the original texture and mesh links. Apply or cancel before changing tools, switching LODs or saving.
 
-Use one mesh and one untransformed atlas with UVs in 0–1 and at most 16 megapixels. Both modes skip overlapping and partially or fully transparent texels. **Two regions** protects strongly contrasting markings. **Pick color** can paint over them, so use a smaller radius around fine detail. The brush cannot fix lighting or normal discontinuities. See the [brush design and verification notes](docs/feather-brush.md) for how it handles split UVs and texture detail.
+Use one mesh and one untransformed atlas with UVs in 0–1 and at most 16 megapixels. **Edge** needs exactly two adjacent faces using the selected texture. It works across split or continuous UVs. Turn on wireframe or zoom in to locate a small edge.
+
+All modes skip overlapping and partially or fully transparent texels. **Edge** and **Two regions** protect strongly contrasting markings. **Pick color** can paint over them, so use a smaller radius around fine detail. The brush cannot fix lighting or normal discontinuities. See the [brush design and verification notes](docs/feather-brush.md) for how it handles split UVs and texture detail.
 
 ### Checking a resized seam
 

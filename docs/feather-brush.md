@@ -1,6 +1,19 @@
 # Feather brush design and verification
 
-Use this tool for a color step where painted details already line up. Sample a pixel on the texture or pick two representative patches on the model, then brush the join in 3D. A stroke limits where color can change. No UV transform, mesh edit or image resize is involved.
+Use this tool for a color step where painted details already line up. Click one shared edge to blend it automatically, or paint a stroke with **Two regions** or **Pick color**. The brush leaves the UVs, mesh and image dimensions intact.
+
+## Blending one edge
+
+| Selected edge and paired UVs | Applied result |
+| --- | --- |
+| [![One shared edge selected on an Emission-only panel](feather-edge.png)](feather-edge.png) | [![Teal transition and retained stripe after applying](feather-edge-applied.png)](feather-edge-applied.png) |
+
+1. **Find the edge.** Project the three edges of the frontmost triangle into screen space. The closest edge within 12 pixels is eligible if exactly two consistently wound faces share it on the active texture. Compare positions in 3D so a UV split can use separate vertex indices.
+2. **Sample the join.** Match the endpoints in model space. Step along the longer UV edge at half-pixel intervals and sample at the same fractional position on both sides, 0.75 pixels inside each face. This handles different lengths, mirroring, FBX image orientation and continuous diagonals through pixel centers.
+3. **Preserve detail.** Skip matching colors, ambiguous coverage, nonopaque samples and pairs that differ by more than 80 in any RGB channel. At full strength the two sides meet at their local midpoint in linear light. Fade each side’s offset inward with smooth cubic falloff. Stop at the face boundary, a blocked pixel or a color change of more than 32 levels from the edge sample.
+4. **Review one edge at a time.** Each click replaces the current preview. Undo and redo revisit up to 25 selections. Slider changes recalculate from the original texture. **Apply blend** records one undoable edit.
+
+On the 512 × 512 test panel, one click with the default 24 px radius and 100% strength brings the center colors from RGB (72, 153, 155) and (30, 123, 147) to (56, 139, 151) on both sides. The orange and navy stripe retains its 226-level contrast.
 
 ## Painting a sampled color
 

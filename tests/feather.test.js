@@ -42,6 +42,103 @@ function fixture({continuous=false,reverse=false,flip=false,overlap=false,discon
   return {paint,map,read,src,offset,left,right,select,stroke,uv}
 }
 
+function blendEdge({paint,map},radius=8){
+  paint.mode='edge'
+  paint.strength=100
+  paint.radius=radius
+  paint.selectEdge({pair:map.graph.sharedEdge(1,2)})
+}
+
+test('Edge samples along the entire join, including continuous UVs and mirrored FBX charts',()=>{
+  for(const options of [{},{continuous:true},{reverse:true},{flip:true,reverse:true}]){
+    const f=fixture(options),{map,src,offset,read,paint}=f
+    const x=options.continuous?24:40
+    const row=y=>options.reverse?31-y:y
+    for(let y=0;y<32;y++){
+      src[offset(23,y)]+=y
+      src[offset(x,row(y))]+=y
+    }
+    const original=src.slice()
+    assert.deepEqual(map.graph.sharedEdge(7,4),map.graph.sharedEdge(1,2))
+    blendEdge(f)
+    assert.ok(paint.changed)
+    for(let y=1;y<31;y++){
+      assert.deepEqual(read(23,y),read(x,row(y)))
+      assert.ok(Math.abs(read(23,y)[0]-112-y)<2)
+    }
+    assert.ok(read(21,16)[0]>read(18,16)[0]&&read(18,16)[0]>A[0])
+    assert.deepEqual(read(15,16),A)
+    if(!options.continuous)assert.deepEqual(read(24,16),read(23,16))
+    assert.deepEqual(src,original)
+  }
+})
+
+test('Edge matches fractional distances on unequal UV edges and protects markings, alpha and blocked faces',()=>{
+  const f=fixture({heightRatio:.5}),{src,read,offset}=f
+  for(let y=0;y<16;y++)src[offset(40,y)]+=y*2
+  src.set([254,45,20,255],offset(40,5))
+  src[offset(23,16)+3]=80
+  src.set([11,12,13,255],offset(21,20))
+  blendEdge(f)
+  assert.deepEqual(read(23,10),A)
+  assert.deepEqual(read(40,5),[254,45,20,255])
+  assert.deepEqual(read(23,16),[...A.slice(0,3),80])
+  assert.deepEqual(read(23,20),read(40,10))
+  assert.notDeepEqual(read(23,20),read(23,4))
+  assert.deepEqual(read(21,20),[11,12,13,255])
+  assert.deepEqual(read(20,20),A)
+  const blocked=fixture({allowed:i=>i<2})
+  blendEdge(blocked)
+  assert.deepEqual(blocked.paint.output,blocked.src)
+  assert.equal(blocked.paint.dirty,false)
+  assert.equal(f.map.graph.sharedEdge(0,1),null)
+  assert.equal(fixture({overlap:true}).map.graph.sharedEdge(1,2),null)
+  assert.equal(fixture({disconnect:true}).map.graph.sharedEdge(1,2),null)
+})
+
+test('Diagonal edges through texel centers do not leave a line of unblended pixels',()=>{
+  for(const h of [64,45,19]){
+    const w=64,geo=new BufferGeometry()
+    geo.setAttribute('position',new Float32BufferAttribute([0,0,0,1,0,0,1,1,0,0,1,0],3))
+    geo.setIndex([0,1,2,0,2,3])
+    const uv=new Float32BufferAttribute([0,0,1,0,1,1,0,1],2)
+    const graph=topology(geo,uv)
+    const map=new FeatherMap(graph,uv,false,w,h)
+    const src=new Uint8ClampedArray(w*h*4)
+    const depth=(x,y)=>(h*(x+.5)-w*(y+.5))/Math.hypot(w,h)
+    for(let i=0;i<w*h;i++)src.set([depth(i%w,Math.floor(i/w))>0?100:140,150,155,255],4*i)
+    const paint=new FeatherPaint(map,src)
+    paint.mode='edge'
+    paint.strength=100
+    paint.radius=6
+    paint.selectEdge({pair:graph.sharedEdge(0,2)})
+    for(let y=1;y<h-1;y++)for(let x=2;x<w-2;x++){
+      if(Math.abs(depth(x,y))<1)assert.equal(paint.output[4*(y*w+x)],122)
+    }
+  }
+})
+
+test('Selecting a different edge replaces the preview and undo restores the last edge',()=>{
+  const f=fixture(),{paint,map,src,read}=f
+  blendEdge(f)
+  const original=paint.output.slice()
+  paint.strength=50
+  paint.replay()
+  assert.ok(read(23,16)[0]>A[0]&&read(23,16)[0]<read(40,16)[0])
+  paint.strength=100
+  paint.replay()
+  assert.deepEqual(paint.output,original)
+  paint.selectEdge({pair:map.graph.sharedEdge(0,2)})
+  assert.deepEqual(paint.output,src)
+  assert.equal(paint.dirty,false)
+  paint.step(false)
+  assert.deepEqual(paint.output,original)
+  paint.step(false)
+  assert.deepEqual(paint.output,src)
+  paint.step(true)
+  assert.deepEqual(paint.output,original)
+})
+
 test('Picker samples one image pixel and feathers both mirrored seam edges from either side',()=>{
   for(const flip of [true,false]){
     const {paint,read,src,offset,left,right,stroke}=fixture({reverse:true,flip})

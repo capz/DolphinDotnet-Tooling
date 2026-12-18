@@ -57,7 +57,7 @@ export function viewportInput(canvas, view, info) {
   }
   function move(e) {
     if(!drag){
-      if(info.current.brush&&!e.buttons)info.current.brush.hover(hit(e))
+      if(info.current.brush&&!e.buttons)info.current.brush.hover(hit(e),view)
       return
     }
     if(drag.id!==e.pointerId)return

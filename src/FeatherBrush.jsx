@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react'
-import {Eyedropper,Crosshair} from '@phosphor-icons/react'
+import {Eyedropper,Crosshair,LineSegment} from '@phosphor-icons/react'
 import * as T from 'three'
 import {FeatherMap,FeatherPaint} from './feather.js'
 import {mats} from './assets'
@@ -8,6 +8,33 @@ function allowedFaces(mesh,texture,slot) {
   if(!Array.isArray(mesh.material))return ()=>true
   const groups=mesh.geometry.groups.filter(g=>mesh.material[g.materialIndex]?.[slot]===texture)
   return i=>groups.some(g=>3*i>=g.start&&3*i<g.start+g.count)
+}
+
+// Choose in screen space so zoom, model units and UV scale do not change
+// the pick tolerance. Only consider edges of the frontmost hit triangle.
+function nearbyEdge(p,view,map){
+  const {clientWidth:w,clientHeight:h}=view.renderer.domElement
+  const project=v=>{
+    const q=v.clone().project(view.camera)
+    return new T.Vector2(q.x*w/2,q.y*h/2)
+  }
+  const point=project(p.world)
+  const ids=map.graph.faces[p.faceIndex]
+  const world=ids.map(id=>p.object.getVertexPosition(id,new T.Vector3()).applyMatrix4(p.object.matrixWorld))
+  const screen=world.map(project)
+  let closest=12,index=-1
+  screen.forEach((a,i)=>{
+    const ab=screen[(i+1)%3].clone().sub(a)
+    if(!ab.lengthSq())return
+    const t=T.MathUtils.clamp(point.clone().sub(a).dot(ab)/ab.lengthSq(),0,1)
+    const d=point.distanceTo(a.clone().addScaledVector(ab,t))
+    if(d<closest){index=i;closest=d}
+  })
+  if(index<0)return null
+  const next=(index+1)%3
+  const pair=map.graph.sharedEdge(ids[index],ids[next])
+  if(!pair||pair.some(e=>map.faces[e.fi]<=0))return null
+  return {pair,world:[world[index],world[next]]}
 }
 
 export class FeatherSession {
@@ -36,14 +63,17 @@ export class FeatherSession {
     this.preview.source=new T.Source(this.canvas)
     this.preview.needsUpdate=true
     this.materials=new Map()
-    this.picking=0
+    this.paint.mode='edge'
+    this.paint.strength=100
+    this.picking='edge'
     this.original=false
     this.version=0
   }
 
   get dirty(){return this.paint.dirty}
-  get label(){return this.picking==='color'?'Sample texture':this.picking===0?'Pick A':this.picking===1?'Pick B':'Feather'}
+  get label(){return this.picking==='edge'?'Select edge':this.picking==='color'?'Sample texture':this.picking===0?'Pick A':this.picking===1?'Pick B':'Feather'}
   get visibleTexture(){return this.original?this.texture:this.preview}
+  get edge(){return this.original?null:this.paint.selectedEdge||this.hoverEdge}
 
   // Only replace materials on the viewport clone. Document textures stay
   // untouched until Apply, even when several meshes share the same source.
@@ -87,25 +117,29 @@ export class FeatherSession {
   step(redo){
     if(this.paint.active)return
     this.paint.step(redo)
+    this.hoverEdge=null
     this.original=false
     this.flush()
   }
   configure(key,value){
     this.paint[key]=value
     if(this.cursor&&this.picking===null)this.centers=this.paint.footprint(this.cursor)
-    if(this.dirty){
+    if(this.dirty||this.paint.selectedEdge){
       this.paint.replay()
       this.flush()
     }else this.refresh()
   }
 
-  chooseSource(color){
+  chooseSource(mode){
     if(this.dirty)return this.notify('Undo the preview strokes or apply the blend before switching tools.')
-    this.paint.mode=color?'color':'both'
+    this.paint.mode=mode
+    this.paint.strength=mode==='edge'?100:80
     this.paint.samples=[null,null]
     this.paint.color=null
+    this.paint.past=[]
     this.paint.future=[]
-    this.picking=color?'color':0
+    this.picking=mode==='both'?0:mode
+    this.hoverEdge=null
     this.centers=null
     this.refresh()
   }
@@ -131,17 +165,25 @@ export class FeatherSession {
     return {x:q.x*a.x+q.y*b.x+q.z*c.x,y:q.x*a.y+q.y*b.y+q.z*c.y,
       label:faces[faceIndex],world:hit.point,uvArea,face,faceIndex,object:hit.object}
   }
-  hover(hit){
+  hover(hit,view){
     const p=this.original?null:this.point(hit)
     this.cursor=p
+    this.hoverEdge=this.picking==='edge'&&p?nearbyEdge(p,view,this.paint.map):null
     this.centers=this.picking===null?this.paint.footprint(p):null
     this.schedule()
   }
 
-  begin(hit) {
+  begin(hit,view) {
     const paint=this.paint
-    this.hover(hit)
+    this.hover(hit,view)
     if(this.original){this.notify('Turn off Show original to continue painting.');return}
+    if(this.picking==='edge'){
+      if(!this.hoverEdge)return this.notify('Click near an edge shared by two faces using the selected texture.')
+      paint.selectEdge(this.hoverEdge)
+      this.notify('')
+      this.flush()
+      return
+    }
     if(this.picking==='color'){this.notify('Click a color on the flat texture first.');return}
     if(!this.cursor){this.notify('Pick a face on the selected mesh and texture.');return}
     if(this.picking!==null){
@@ -188,20 +230,27 @@ function Setting({brush,name,title,min,max}) {
 
 export function FeatherTools({brush,apply,cancel,Switch}) {
   const {paint,picking}=brush
-  const color=paint.mode==='color'
+  const color=paint.mode==='color',edge=paint.mode==='edge'
+  const source=color||edge?paint.mode:'both'
   const hex=paint.color&&'#'+paint.color.rgb.map(c=>c.toString(16).padStart(2,'0')).join('').toUpperCase()
   const hint=brush.original?'Showing the original. Turn off to continue painting.':
+    edge?(!paint.selectedEdge?'Click an edge between two faces on the model.':
+      paint.changed?'Both sides sampled along the edge.':'No blend here. Check contrast, opacity and UV overlap.'):
     picking==='color'?(brush.dirty?'Click a pixel to recolor all preview strokes.':'Click a color on the flat texture.'):
     picking===0?'Pick a patch of paint on the model.':picking===1?'Pick the other side of the join on the model.':
     brush.dirty?'Previewing the blend. Check the join before applying.':
     paint.continuous?'Brush along the color transition on the model.':'Brush along the shared edge on the model.'
   return <>
     <div className="section">
-      <div className="seg">
-        <button className={!color?'active':''} aria-pressed={!color} onClick={()=>color&&brush.chooseSource(false)}>Two regions</button>
-        <button className={color?'active':''} aria-pressed={color} onClick={()=>!color&&brush.chooseSource(true)}>Pick color</button>
+      <div className="seg feather-modes">
+        {[['edge','Edge'],['both','Two regions'],['color','Pick color']].map(([key,title])=>
+          <button key={key} className={source===key?'active':''} aria-pressed={source===key}
+            onClick={()=>source!==key&&brush.chooseSource(key)}>{title}</button>)}
       </div>
-      {color?<div className="feather-picks feather-color">
+      {edge?<div className="edge-status" role="status">
+        <LineSegment weight="fill" aria-hidden="true"/>
+        <div><h3>{paint.selectedEdge?'1 shared edge':'Select an edge'}</h3><p>{hint}</p></div>
+      </div>:color?<div className="feather-picks feather-color">
         <button className={picking==='color'?'next':''} aria-pressed={picking==='color'} disabled={brush.original}
           onClick={()=>{
             brush.picking=picking==='color'&&hex?null:'color'
@@ -221,13 +270,13 @@ export function FeatherTools({brush,apply,cancel,Switch}) {
           {(p&&picking!==i?'Region ':'Pick ')+(i?'B':'A')}
         </button>)}
       </div>}
-      <p role="status">{hint}</p>
+      {!edge&&<p role="status">{hint}</p>}
     </div>
     <div className="section feather-controls">
-      <h3>Feather brush</h3>
+      <h3>{edge?'Edge blend':'Feather brush'}</h3>
       <Setting brush={brush} title="Radius (px)" name="radius" min={2} max={128}/>
       <Setting brush={brush} title="Strength (%)" name="strength" min={1} max={100}/>
-      {!color&&<label className="row">Blend<select value={paint.mode} onChange={e=>brush.configure('mode',e.target.value)}>
+      {source==='both'&&<label className="row">Blend<select value={paint.mode} onChange={e=>brush.configure('mode',e.target.value)}>
         <option value="both">Both sides</option>
         <option value="toB">Match A to B</option>
         <option value="toA">Match B to A</option>
@@ -252,9 +301,22 @@ function markers(brush,position) {
     className={'feather-pin '+(i?'b':'a')} style={position(p)}>{i?'B':'A'}</div>)
 }
 
+function EdgeLine({a,b}){
+  if(a.display==='none'||b.display==='none')return null
+  const dx=b.left-a.left,dy=b.top-a.top
+  return <i className="feather-edge" aria-hidden="true" style={{
+    ...a,width:Math.hypot(dx,dy),transform:'rotate('+Math.atan2(dy,dx)+'rad)'
+  }}/>
+}
+
 export function AtlasBrush({brush,ox,oy,factor}) {
   const position=p=>({left:ox+p.x*factor,top:oy+p.y*factor})
   const size=2*factor*brush.paint.radius
+  if(brush.edge){
+    const {points}=brush.paint.map
+    return brush.edge.pair.map(({start,end},i)=>
+      <EdgeLine key={i} a={position(points[start])} b={position(points[end])}/>)
+  }
   return <>
     {brush.paint.color&&!brush.original&&<Crosshair aria-hidden="true" className="feather-sample" style={position(brush.paint.color)}/>}
     {markers(brush,position)}
@@ -277,6 +339,10 @@ export function ModelBrush({brush,view}) {
     const p=world.clone().project(view.camera)
     return {left:(p.x+1)*el.clientWidth/2,top:(1-p.y)*el.clientHeight/2,
       display:p.z<-1||p.z>1?'none':undefined}
+  }
+  if(brush.edge){
+    const [a,b]=brush.edge.world
+    return <EdgeLine a={screen(a)} b={screen(b)}/>
   }
   const p=brush.cursor
   let size

@@ -445,7 +445,7 @@ export function Editor({asset,index,editing,rev,record:commitEdit,notify,update,
   return <>
     <div className="editwork">
       {React.cloneElement(children,{selection,brush,onPick:brush?null:pick,
-        onTextureDrag:brush?hit=>brush.begin(hit):canDrag&&drag3D?startDrag:null,
+        onTextureDrag:brush?(hit,shift,view)=>brush.begin(hit,view):canDrag&&drag3D?startDrag:null,
         stopTextureDrag:()=>brush?leaveBrush():setDrag3D(false)})}
       <Atlas {...{mesh,texture:brush?.visibleTexture||texture,t,uv,sel,select,mode,snap,update,rev,editing,island,record,refresh,brush}}/>
     </div>

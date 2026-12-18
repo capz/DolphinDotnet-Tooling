@@ -1,4 +1,4 @@
-import {linear,srgb} from './seams.js'
+import {blendSharedEdge,linear,srgb} from './seams.js'
 
 const clamp = t=>Math.max(0,Math.min(1,t))
 const smooth = t=>t*t*(3-2*t)
@@ -44,6 +44,8 @@ export class FeatherMap {
   constructor(graph,uv,flipY,width,height,allowed=()=>true) {
     this.width=width
     this.height=height
+    this.uv=uv
+    this.flipY=flipY
     this.points=Array.from({length:uv.count},(_,i)=>{
       const u=uv.getX(i),v=uv.getY(i)
       if(!(u>=0&&u<=1&&v>=0&&v<=1))throw Error('Use UVs inside a single atlas.')
@@ -187,6 +189,16 @@ export class FeatherPaint {
     this.future=[]
   }
 
+  // Edge selections replace the preview. Undo can revisit the previous
+  // selection without storing copies of the image.
+  get selectedEdge(){return this.mode==='edge'?this.past.at(-1):null}
+  selectEdge(edge){
+    this.past.push(edge)
+    if(this.past.length>25)this.past.shift()
+    this.future=[]
+    this.replay()
+  }
+
   footprint(p) {
     if(!p)return null
     if(this.mode==='color')return this.color?this.map.colorFootprint(p,this.radius):null
@@ -284,7 +296,7 @@ export class FeatherPaint {
     }
   }
 
-  get dirty(){return !!(this.active||this.base||this.past.length)}
+  get dirty(){return this.mode==='edge'?!!this.changed:!!(this.active||this.base||this.past.length)}
 
   begin() {
     this.active=[]
@@ -317,6 +329,11 @@ export class FeatherPaint {
     this.coverage.fill(0)
     this.output.set(this.source)
     this.changed=0
+    if(this.mode==='edge'){
+      const edge=this.selectedEdge
+      if(edge)this.changed=blendSharedEdge(this.map,edge.pair,this.source,this.output,this.coverage,this.radius,this.strength)
+      return
+    }
     if(this.base){
       const {owner,width}=this.map
       this.coverage.set(this.base)
