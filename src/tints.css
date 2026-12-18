@@ -1,0 +1,22 @@
+.workspace.tint-workspace{grid-template-columns:minmax(0,1fr) clamp(300px,25.5%,420px)}
+.tint-panel{padding:var(--gap);gap:clamp(10px,1.55vh,20px)}
+.tint-panel>*{margin:0;flex-shrink:0}
+.tint-panel h2{font-size:1.35em}
+.tint-panel h3{padding-top:1em;border-top:1px solid var(--outline);margin-top:.4em}
+.tint-panel p{color:var(--muted);font-size:.92em}
+.tint-list{border:1px solid var(--outline);border-radius:7px;overflow:hidden}
+.tint-list>div,.tint-label,.tint-panel>label{display:flex;align-items:center;justify-content:space-between}
+.tint-list>div+div{border-top:1px solid var(--outline)}
+.tint-list .chosen{background:#483b5d}
+.tint-list button:first-child{flex:1;justify-content:start;padding:.55em 1em;gap:1em}
+.tint-list i{width:2.25em;height:1.92em;border-radius:6px;box-shadow:inset 0 0 0 1px #ffffff38;background:linear-gradient(135deg,#aaaab7 48%,#23232d 49% 51%,#aaaab7 52%)}
+.tint-list>div>svg{margin-right:.65em}
+.tint-panel .add-tint{border:1px solid var(--accent);color:var(--accent)}
+.tint-panel label>input:not([type=checkbox]),.tint-panel label>span{width:63%;display:flex;gap:.52em}
+.tint-panel label>input[type=number]{width:32%}
+.tint-panel label input:not([type=checkbox]){background:var(--input);border:1px solid var(--outline);border-radius:5px;padding:.32em .7em}
+.tint-panel span input{width:100%}
+.tint-panel span input[type=color]{padding:0;width:2.6em;height:2.1em;flex-shrink:0;cursor:pointer}
+.tint-panel input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+.tint-panel input[type=color]::-webkit-color-swatch{border:0;border-radius:5px}
+.tint-panel input[type=range]{accent-color:var(--accent)}

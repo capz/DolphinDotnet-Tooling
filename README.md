@@ -247,3 +247,21 @@ python3 tests/exports.py "$out/exports" "$out/compiler/check.dll"
 tests/capture.py reads the loopback preview. Run `python3 tests/islands.py` to exercise the packaged controls and compare saved GLB positions and UVs. Supply a screenshot directory as the first argument to capture the editor at two window sizes. tests/flows.py takes a scratch directory followed by optional model paths and runs against the packaged web files, intercepting export messages. tests/fixture.py uses Blender in background mode to convert the resulting radio.glb to an embedded FBX. Build tests/bridge/check.csproj to the same output directory as a Linux build of DolphinDotNet.Assets to process the captured JSON jobs with the real compiler. tests/host.sh takes a full DolphinDotNet checkout and an absolute output executable path. Run that executable with a storage root containing an sd directory and one or more sd:/file.dndmodel arguments.
 
 The host tests validate package parsing, construction of an instance and vertex access. For animated assets they advance the first clip. They do not measure graphics performance, test Windows dialogs, boot Dolphin or exercise a console. See the accompanying design and verification report.
+
+### Villager tints
+
+Open **Tints**, choose **Add tint**, give it a printable ASCII name up to
+12 characters, pick an RGB color and strength, then click **Apply tint**.
+The locked Original plus up to seven approvals belong to that model.
+No colors ship pre-approved. Select a row to preview it in Tints, Animation
+and LOD Compare. **Show original** temporarily hides the preview. Separate
+mesh eyes retain their colors. Eyes baked into an image follow the texture.
+
+Save a project to keep the palette and preview selection. GLB and every
+.dndmodel LOD carry the approved palette, never a recolored texture. The
+SDK uses slot 0 for Original. Deleting a slot leaves other numbers intact.
+Reusing a deleted number changes what a player with that saved number sees.
+
+In AnimalTown, run `dotnet run --project tools/AnimalTown.Tools -c Release -- model-tints . wolf path/to/Wolf_edited.dndmodel`
+from its repository, substituting the intended model key. Rebuild the game
+with the resulting small .tints file. Removing the file restores Original.

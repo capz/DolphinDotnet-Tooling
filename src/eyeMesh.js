@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {eyeTriangles,opening} from './eyeGeometry.js'
+import {activeTint,tintCover} from './tints.js'
 import {bonesOf} from './rig.js'
 
 // Share the Eyes tab's bind frame across LODs. A coarser silhouette or a
@@ -72,7 +73,7 @@ export function createRigEyes(asset,stage,root){
       const a=transform.elements,b=other.elements
       for(let i=0;i<16;i++)a[i]+=(b[i]-a[i])*p.blend*.01
     }
-    eyes.update(p,look,gaze,open,local.multiplyMatrices(inverse,transform))
+    eyes.update(tintCover(p,activeTint(asset)),look,gaze,open,local.multiplyMatrices(inverse,transform))
   }
   return {...eyes,toWorld,transform,pivots,update}
 }

@@ -7,6 +7,7 @@ import {zipSync} from 'fflate'
 import {makeDemo} from './demo'
 import {exportBatch} from './exportBatch.js'
 import {applyRig,bonesOf,nameTargets} from './rig.js'
+import {decodeTints,tintExtension} from './tints.js'
 import {decodeFit,eyeExtension} from './eyeProfile.js'
 
 export const slots={map:'Base color',normalMap:'Normal',roughnessMap:'Roughness',metalnessMap:'Metallic',aoMap:'Occlusion',emissiveMap:'Emission',alphaMap:'Alpha'}
@@ -96,10 +97,11 @@ export async function readAsset(files){
   manager.onError=p=>missing.push(basename(p).slice(0,60))
   try{
     const bytes=await file.arrayBuffer()
-    let root,clips,eyes
+    let root,clips,eyes,tints
     if(/\.glb$/i.test(file.name)){
       const gltf=await new GLTFLoader(manager).parseAsync(bytes,'')
       root=gltf.scene; clips=gltf.animations
+      tints=gltf.parser.json.asset.extras?.dndTints
       eyes=gltf.parser.json.asset.extras?.animalTownEyes
     }else{
       const ready=new Promise(resolve=>manager.onLoad=resolve)
@@ -131,6 +133,7 @@ export async function readAsset(files){
     }
     if(missing.length)throw Error('Could not decode model textures. Check embedded images or include PNG/JPEG sidecars.')
     const asset=indexScene(root,file.name,clips)
+    if(tints!=null)asset.tints=decodeTints(tints)
     if(eyes!=null){
       if(typeof eyes!=='string'||eyes.length!==128)throw Error('Invalid villager eye record.')
       asset.eyes=decodeFit(Uint8Array.from(atob(eyes),c=>c.charCodeAt(0)),bonesOf(root).map(b=>b.name))
@@ -159,6 +162,7 @@ export async function exportGlb(asset,idx=null,game=false,limit=Infinity,approxi
     if(o.geometry.attributes.position.count>65535)throw Error(o.name+' exceeds 65,535 vertices. Split this primitive first.')
   })
   const exporter=new GLTFExporter()
+  if(asset.tints?.length)exporter.register(tintExtension(asset.tints))
   if(asset.eyes)exporter.register(eyeExtension(asset.eyes))
   const result=await exporter.parseAsync(scene,{binary:true,trs:true,animations,onlyVisible:true,maxTextureSize:limit})
   return new Uint8Array(result)
