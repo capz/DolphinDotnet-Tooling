@@ -4,7 +4,38 @@ import * as T from 'three'
 import {catalog,identify,faceFit,encodeFit,decodeFit,checkFit} from '../src/eyeProfile.js'
 import {eyeTriangles,opening} from '../src/eyeGeometry.js'
 import {place} from '../src/eyeView.js'
-import {createEyeMesh} from '../src/eyeMesh.js'
+import {createEyeMesh,createRigEyes} from '../src/eyeMesh.js'
+import {applyRig,motionPlayer} from '../src/rig.js'
+
+test('Rig eyes follow weighted joints, pose offsets and reverse seeks with pivot compensation',()=>{
+  const stage=new T.Group(),root=new T.Group(),head=new T.Bone(),jaw=new T.Bone()
+  head.name='Head';jaw.name='Jaw'
+  head.position.y=1
+  stage.add(root);root.add(head,jaw)
+  stage.position.set(-2,1,3)
+  stage.scale.setScalar(3)
+  const body=new T.Mesh(new T.BoxGeometry(1,2,1))
+  const eyes=createRigEyes({meshes:[body]},stage,root)
+  const profile={...faceFit(20,['Jaw']),approved:[6,20],joint:'Head',other:'Jaw',blend:25}
+  const x=()=>{
+    eyes.update(profile)
+    return eyes.mesh.geometry.attributes.position.getX(0)
+  }
+  const rest=x()
+  const clip=new T.AnimationClip('Turn',1,[new T.VectorKeyframeTrack('Jaw.position',[0,1],[0,0,0,4,0,0])])
+  const edits=[{bone:'Head',scope:'pivot',position:[2,0,0],rotation:[0,0,0]},
+    {bone:'Head',scope:'all',position:[1,0,0],rotation:[0,0,0]}]
+  const player=motionPlayer(root,applyRig(root,[clip],edits,eyes.pivots))
+  for(const t of [0,.5,1,.25]){
+    player.seek(0,t)
+    assert.ok(Math.abs(x()-rest-.75-t)<1e-6)
+  }
+  eyes.update({...profile,joint:'Missing'})
+  assert.equal(eyes.mesh.visible,false)
+  player.dispose()
+  eyes.dispose()
+  assert.deepEqual(stage.children,[root])
+})
 
 test('LOD eyes match the assigned preset and independent placement in the resting Eyes view',()=>{
   const body=new T.Mesh(new T.BoxGeometry(1,2,1))

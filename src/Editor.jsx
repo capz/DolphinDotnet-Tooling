@@ -71,6 +71,11 @@ function Atlas({uv,texture,mesh,t,sel,select,mode,snap,update,rev,editing,island
   }
   function down(e){
     if (drag.current) return
+    if(brush?.picking==='color'&&e.button===0&&factor>0){
+      const rect=ref.current.getBoundingClientRect()
+      brush.sampleColor((e.clientX-rect.left-ox)/factor,(e.clientY-rect.top-oy)/factor)
+      return
+    }
     // Commit a typed value before taking the next gesture's starting pose.
     if(document.activeElement?.matches('.transform-value input'))document.activeElement.blur()
     const handle = e.target.closest('[data-handle]')?.dataset.handle
@@ -402,7 +407,7 @@ export function Editor({asset,index,editing,rev,record:commitEdit,notify,update,
   function beginFeather(){
     if(brush)return
     try{
-      setBrush(new FeatherSession({asset,mesh,uv,t,texture,refresh:refreshBrush,notify}))
+      setBrush(new FeatherSession({asset,mesh,uv,t,texture,slot,refresh:refreshBrush,notify}))
       notify('')
     }catch(error){notify(error.message)}
   }
@@ -450,8 +455,8 @@ export function Editor({asset,index,editing,rev,record:commitEdit,notify,update,
         <Dropdown label="Mesh" value={list.indexOf(mesh)} set={i=>{if(leaveBrush())choose(+i)}} values={list.map((m,i)=>[i,m.name])}/>
         {mats(mesh).length>1&&<Dropdown label="Material" value={mi} set={i=>{if(leaveBrush()){setMi(+i);setKey(null)}}} values={mats(mesh).map((m,i)=>[i,m.name||'Material '+i])}/>}
         <Dropdown label="Map" value={slot} set={v=>{if(leaveBrush())setKey(v)}} values={available.map(k=>[k,k==='map'&&missingBase?'Base color (empty)':slots[k]])}/>
-        {missingBase&&<p>{!editing&&slot==='map'?'Add a Base color image below. Other maps stay unchanged.':'No Base color texture on this material.'}</p>}
-        {!editing&&slot==='map'&&texture?.image&&<div className="seg">
+        {missingBase&&!brush&&<p>{!editing&&slot==='map'?'Add a Base color image below. Other maps stay unchanged.':'No Base color texture on this material.'}</p>}
+        {!editing&&(slot==='map'||slot==='emissiveMap')&&texture?.image&&<div className="seg">
           <button className={!brush?'active':''} aria-pressed={!brush} onClick={leaveBrush}>Resize</button>
           <button className={brush?'active':''} aria-pressed={!!brush} onClick={beginFeather}>Feather brush</button>
         </div>}

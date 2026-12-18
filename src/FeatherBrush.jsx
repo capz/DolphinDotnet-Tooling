@@ -1,28 +1,30 @@
 import React,{useEffect,useState} from 'react'
+import {Eyedropper,Crosshair} from '@phosphor-icons/react'
 import * as T from 'three'
 import {FeatherMap,FeatherPaint} from './feather.js'
 import {mats} from './assets'
 
-function allowedFaces(mesh,texture) {
+function allowedFaces(mesh,texture,slot) {
   if(!Array.isArray(mesh.material))return ()=>true
-  const groups=mesh.geometry.groups.filter(g=>mesh.material[g.materialIndex]?.map===texture)
+  const groups=mesh.geometry.groups.filter(g=>mesh.material[g.materialIndex]?.[slot]===texture)
   return i=>groups.some(g=>3*i>=g.start&&3*i<g.start+g.count)
 }
 
 export class FeatherSession {
-  constructor({mesh,texture,uv,t,asset,refresh,notify}) {
-    if(!uv||!texture?.image)throw Error('Choose a base-color texture with UVs.')
+  constructor({mesh,texture,slot,uv,t,asset,refresh,notify}) {
+    if(!uv||!texture?.image)throw Error('Choose a Base color or Emission texture with UVs.')
     if(texture.matrixAutoUpdate)texture.updateMatrix()
     if(!texture.matrix.equals(new T.Matrix3()))throw Error('Feather brush needs a map without a UV transform.')
     const {width:w,height:h}=texture.image
     if(w*h>16777216)throw Error('Feather brush supports textures up to 16 megapixels.')
     this.mesh=mesh
     this.texture=texture
-    this.users=asset.meshes.filter(m=>mats(m).some(a=>a.map===texture))
+    this.slot=slot
+    this.users=asset.meshes.filter(m=>mats(m).some(a=>a[slot]===texture))
     this.shared=false
     this.refresh=refresh
     this.notify=notify
-    const map=new FeatherMap(t,uv,texture.flipY,w,h,allowedFaces(mesh,texture))
+    const map=new FeatherMap(t,uv,texture.flipY,w,h,allowedFaces(mesh,texture,slot))
     this.canvas=document.createElement('canvas')
     this.canvas.width=w
     this.canvas.height=h
@@ -40,7 +42,7 @@ export class FeatherSession {
   }
 
   get dirty(){return this.paint.dirty}
-  get label(){return this.picking===0?'Pick A':this.picking===1?'Pick B':'Feather'}
+  get label(){return this.picking==='color'?'Sample texture':this.picking===0?'Pick A':this.picking===1?'Pick B':'Feather'}
   get visibleTexture(){return this.original?this.texture:this.preview}
 
   // Only replace materials on the viewport clone. Document textures stay
@@ -48,10 +50,10 @@ export class FeatherSession {
   display(model) {
     if(this.original)return
     const apply=m=>{
-      if(m.map!==this.texture)return m
+      if(m[this.slot]!==this.texture)return m
       if(!this.materials.has(m)){
         const preview=m.clone()
-        preview.map=this.preview
+        preview[this.slot]=this.preview
         this.materials.set(m,preview)
       }
       return this.materials.get(m)
@@ -97,6 +99,27 @@ export class FeatherSession {
     }else this.refresh()
   }
 
+  chooseSource(color){
+    if(this.dirty)return this.notify('Undo the preview strokes or apply the blend before switching tools.')
+    this.paint.mode=color?'color':'both'
+    this.paint.samples=[null,null]
+    this.paint.color=null
+    this.paint.future=[]
+    this.picking=color?'color':0
+    this.centers=null
+    this.refresh()
+  }
+  sampleColor(x,y){
+    if(this.original)return this.notify('Turn off Show original to sample the preview.')
+    try{
+      this.paint.pickColor(x,y)
+      this.picking=null
+      this.notify('')
+      if(this.dirty)this.flush()
+      else this.refresh()
+    }catch(error){this.notify(error.message)}
+  }
+
   point(hit) {
     if(!hit||hit.object.geometry!==this.mesh.geometry)return null
     const {face,barycoord:q,faceIndex}=hit
@@ -106,7 +129,7 @@ export class FeatherSession {
     const uvArea=Math.abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))
     if(!uvArea)return null
     return {x:q.x*a.x+q.y*b.x+q.z*c.x,y:q.x*a.y+q.y*b.y+q.z*c.y,
-      label:faces[faceIndex],world:hit.point,uvArea,face,object:hit.object}
+      label:faces[faceIndex],world:hit.point,uvArea,face,faceIndex,object:hit.object}
   }
   hover(hit){
     const p=this.original?null:this.point(hit)
@@ -119,7 +142,8 @@ export class FeatherSession {
     const paint=this.paint
     this.hover(hit)
     if(this.original){this.notify('Turn off Show original to continue painting.');return}
-    if(!this.cursor){this.notify('Pick a face on the selected mesh and base-color map.');return}
+    if(this.picking==='color'){this.notify('Click a color on the flat texture first.');return}
+    if(!this.cursor){this.notify('Pick a face on the selected mesh and texture.');return}
     if(this.picking!==null){
       try{
         paint.pick(this.picking,this.cursor)
@@ -164,14 +188,28 @@ function Setting({brush,name,title,min,max}) {
 
 export function FeatherTools({brush,apply,cancel,Switch}) {
   const {paint,picking}=brush
-  const hint=picking===0?'Pick a patch of paint on the model.':picking===1?'Pick the other side of the join on the model.':
-    brush.original?'Showing the original. Turn off to continue painting.':
+  const color=paint.mode==='color'
+  const hex=paint.color&&'#'+paint.color.rgb.map(c=>c.toString(16).padStart(2,'0')).join('').toUpperCase()
+  const hint=brush.original?'Showing the original. Turn off to continue painting.':
+    picking==='color'?(brush.dirty?'Click a pixel to recolor all preview strokes.':'Click a color on the flat texture.'):
+    picking===0?'Pick a patch of paint on the model.':picking===1?'Pick the other side of the join on the model.':
     brush.dirty?'Previewing the blend. Check the join before applying.':
     paint.continuous?'Brush along the color transition on the model.':'Brush along the shared edge on the model.'
   return <>
     <div className="section">
-      <h3>Regions</h3>
-      <div className="feather-picks">
+      <div className="seg">
+        <button className={!color?'active':''} aria-pressed={!color} onClick={()=>color&&brush.chooseSource(false)}>Two regions</button>
+        <button className={color?'active':''} aria-pressed={color} onClick={()=>!color&&brush.chooseSource(true)}>Pick color</button>
+      </div>
+      {color?<div className="feather-picks feather-color">
+        <button className={picking==='color'?'next':''} aria-pressed={picking==='color'} disabled={brush.original}
+          onClick={()=>{
+            brush.picking=picking==='color'&&hex?null:'color'
+            brush.centers=null
+            brush.refresh()
+          }}><Eyedropper/>Sample texture</button>
+        <output aria-label="Picked color"><i style={{background:hex}}/>{hex||'—'}</output>
+      </div>:<div className="feather-picks">
         {paint.samples.map((p,i)=><button key={i} className={picking===i?'next':''}
           aria-pressed={picking===i} onClick={()=>{
             if(brush.dirty)return brush.notify('Undo the preview strokes or apply the blend before picking new regions.')
@@ -182,18 +220,18 @@ export function FeatherTools({brush,apply,cancel,Switch}) {
           {p&&<i style={{background:'rgb('+p.rgb.join(',')+')'}}/>}
           {(p&&picking!==i?'Region ':'Pick ')+(i?'B':'A')}
         </button>)}
-      </div>
+      </div>}
       <p role="status">{hint}</p>
     </div>
     <div className="section feather-controls">
       <h3>Feather brush</h3>
       <Setting brush={brush} title="Radius (px)" name="radius" min={2} max={128}/>
       <Setting brush={brush} title="Strength (%)" name="strength" min={1} max={100}/>
-      <label className="row">Blend<select value={paint.mode} onChange={e=>brush.configure('mode',e.target.value)}>
+      {!color&&<label className="row">Blend<select value={paint.mode} onChange={e=>brush.configure('mode',e.target.value)}>
         <option value="both">Both sides</option>
         <option value="toB">Match A to B</option>
         <option value="toA">Match B to A</option>
-      </select></label>
+      </select></label>}
     </div>
     <div className="section feather-actions">
       {brush.users.length>1&&<Switch value={brush.shared} set={value=>{brush.shared=value;brush.refresh()}}>All {brush.users.length} linked meshes</Switch>}
@@ -218,6 +256,7 @@ export function AtlasBrush({brush,ox,oy,factor}) {
   const position=p=>({left:ox+p.x*factor,top:oy+p.y*factor})
   const size=2*factor*brush.paint.radius
   return <>
+    {brush.paint.color&&!brush.original&&<Crosshair aria-hidden="true" className="feather-sample" style={position(brush.paint.color)}/>}
     {markers(brush,position)}
     {brush.centers?.map((p,i)=><div key={i} className="feather-ring" style={{
       ...position(p),width:size,height:size,clipPath:p.angle!=null?'inset(49% 0 0 0)':undefined,

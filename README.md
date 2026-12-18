@@ -49,6 +49,8 @@ Undo history starts fresh when you reopen. Apply or cancel any pending Feather b
 4. Choose a clip and press **Play** to check motion. Use **Blink**, **Gaze** and **Show original** to inspect the fit. Some villagers have no clips. In **Surface & fur cover**, adjust the optional second joint, its weight and the colored patch covering the original painted eyes. Check the profile from several angles for clipping.
 5. Save a **.tdproj** for later editing. After an edit, the profile also travels with GLB copies and each Windows **DolphinDotNet** export. The game draws the eyes separately. A standard GLB viewer will only show the original model.
 
+**Animation** shows the first approved preset at its saved placement. The eyes follow the rig during playback, timeline scrubbing and bone edits, even with **Show bones** off. Use **Eyes** to change the default, try a different gaze or preview a blink. [See the Walking clip with assigned eyes](docs/animation-eyes.png).
+
 **LOD Compare** and **Optimize** show the first approved preset at its saved placement in both 3D views, the **All LODs** grid and the thumbnail strips. Move a different preset to the top in **Eyes** to compare it across levels. The eye mesh stays sharp as the body texture shrinks. You can paint priority on the face through the eyes. The atlas and exported mesh geometry are unchanged. Models without an assigned profile keep their original appearance.
 
 To apply a profile, run this from an [AnimalTown checkout](https://github.com/capz/AnimalTown/pull/267) with eye support, substituting your exported path.
@@ -142,16 +144,18 @@ On this 512 × 512 test panel, moving the right two triangles 16 pixels exposes 
 
 [Pick two regions](docs/feather-pick.png) · [Before painting](docs/feather-brush.png) · [Preview the blend](docs/feather-review.png) · [Shared FBX texture](docs/feather-linked.png)
 
-Use the **Feather brush** when the artwork lines up but a color change still reveals the join. It edits the base color at the current resolution and leaves the UVs in place. All processing happens locally without AI.
+Use **Texture → Feather brush** when the artwork lines up but a color change still reveals the join. Select **Emission** or **Base color** on the mesh. An Emission-only model needs no additional image. The brush edits just the chosen texture at its current resolution and leaves the UVs in place. All processing happens locally without AI.
 
-1. In **Texture**, choose the mesh, **Base color** and **Feather brush**. Click a representative patch on each side of the join in 3D. Pick away from outlines, highlights and decals. Click a swatch to sample that side again before painting.
+1. Choose how to get the color.
+   - **[Pick color](docs/feather-picked-color.png)** lets you click one opaque pixel in **Texture preview**. The crosshair marks the pixel and the swatch shows its exact hex color. **Sample texture** picks again and recolors all preview strokes. Apply the first color before painting with another.
+   - **Two regions** uses a patch on each side of the join in 3D. Pick away from outlines, highlights and decals. Click a swatch to sample that side again before painting. **Both sides** meets in the middle. **Match A to B** keeps B as the reference. **Match B to A** keeps A as the reference.
 2. Left-drag along the join. Within a single UV island, follow the color transition. Between two islands, the brush follows their shared model edge. The two half circles in the texture preview show where the stroke lands. Alt + left drag orbits, right drag pans and the wheel zooms.
-3. Set **Radius** in texture pixels (2–128, default 24) and **Strength** (1–100%, default 80%). **Both sides** meets in the middle. **Match A to B** keeps B as the reference. **Match B to A** keeps A as the reference. Adjust the settings and use **Show original** to compare in both views.
+3. Set **Radius** in texture pixels (2–128, default 24) and **Strength** (1–100%, default 80%). Use **Show original** to compare in both views.
 4. By default, only the selected mesh gets a new texture. If other meshes or LODs share it, enable **All linked meshes** to update those too. **Apply blend** commits the preview in one undoable edit. **Cancel** discards it.
 
 Esc cancels an active stroke. Ctrl+Z and Ctrl+Y step through the most recent 25 preview strokes. Older strokes keep their painted footprint. After applying, Ctrl+Z restores the original texture and mesh links. Apply or cancel before changing tools, switching LODs or saving.
 
-Both samples must be opaque, on one mesh and on one untransformed base-color atlas with UVs in 0–1 and at most 16 megapixels. The brush skips overlapping texels and strongly contrasting markings. It cannot fix lighting or normal discontinuities. See the [brush design and verification notes](docs/feather-brush.md) for how it handles split UVs and texture detail.
+Use one mesh and one untransformed atlas with UVs in 0–1 and at most 16 megapixels. Both modes skip overlapping and partially or fully transparent texels. **Two regions** protects strongly contrasting markings. **Pick color** can paint over them, so use a smaller radius around fine detail. The brush cannot fix lighting or normal discontinuities. See the [brush design and verification notes](docs/feather-brush.md) for how it handles split UVs and texture detail.
 
 ### Checking a resized seam
 

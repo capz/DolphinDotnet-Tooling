@@ -128,10 +128,11 @@ function adjustClip(clip,rest,local){
 
 // Work exclusively on a disposable skeleton clone. SkeletonUtils shares the
 // inverse bind matrices with the source, so replace arrays before editing.
-export function applyRig(root,clips,edits){
+export function applyRig(root,clips,edits,pivots=new Map()){
+  pivots.clear()
   if(!edits?.length)return clips
   const byName=new Map(bonesOf(root).map(b=>[b.name,b]))
-  const rest=new Map(),perClip=new Map(),pivots=new Map()
+  const rest=new Map(),perClip=new Map()
   for(const edit of edits){
     const node=byName.get(edit.bone)
     if(!node)throw Error('Missing bone '+edit.bone)

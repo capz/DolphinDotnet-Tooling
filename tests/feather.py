@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 from PIL import Image
 from playwright.sync_api import sync_playwright,expect
-from panel import painted_panel,encode_panel,check_glb
+from panel import painted_panel,encode_panel,check_glb,read_glb
 
 web=Path(__file__).resolve().parents[1]/'release/TexelDolphin/web'
 shots=Path(sys.argv[1]) if len(sys.argv)>1 else None
@@ -118,6 +118,69 @@ with sync_playwright() as pw:
     page.keyboard.press('Control+y')
     assert png().tobytes()==after.tobytes()
     print('Committed PNG, embedded GLB, UV bytes and single-step undo/redo passed',flush=True)
+    # Pick a flat texel from an Emission-only panel with the UV overlay on.
+    # Sample from the left and paint along both sides of the split.
+    data,uv=encode_panel(before,emission=True)
+    page.locator('main > input[type=file]').set_input_files({
+        'name':'Painted_emission.glb','mimeType':'model/gltf-binary','buffer':data})
+    page.get_by_text('Painted_emission.glb',exact=True).wait_for()
+    page.locator('.scrim').wait_for(state='hidden')
+    page.keyboard.press('Escape')
+    expect(page.get_by_role('combobox',name='Map')).to_have_value('emissiveMap')
+    button('Feather brush').click()
+    button('Pick color').click()
+    picker=button('Sample texture')
+    expect(picker).to_have_attribute('aria-pressed','true')
+    def pick_pixel(x,y,zoom=1,image=before):
+        box=page.get_by_label('UV canvas').bounding_box()
+        scale=(min(box['width'],box['height'])-44)*zoom/image.width
+        page.mouse.click(box['x']+box['width']/2+(x-image.width/2)*scale,box['y']+box['height']/2+(y-image.height/2)*scale)
+        expected='#%02X%02X%02X'%image.getpixel((x,y))[:3]
+        expect(page.get_by_label('Picked color')).to_have_text(expected)
+    pick_pixel(144,240)
+    expect(page.locator('.feather-sample')).to_have_count(1)
+    picker.click()
+    page.get_by_title('Zoom in',exact=True).click()
+    pick_pixel(376,240,1.25)
+    page.get_by_title('Fit texture',exact=True).click()
+    picker.click()
+    pick_pixel(144,240)
+    base=live()
+    for label,n in [('Radius (px)',42),('Strength (%)',100)]:
+        control=page.get_by_role('spinbutton',name=label)
+        control.fill(str(n))
+        control.press('Enter')
+    page.mouse.move(286,571)
+    expect(page.locator('.atlas .feather-ring')).to_have_count(2)
+    page.mouse.down()
+    page.mouse.move(286,520,steps=6)
+    page.mouse.move(286,615,steps=12)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    expect(button('Apply blend')).to_be_enabled()
+    if shots:page.screenshot(path=shots/'feather-picked-color.png')
+    assert live()!=base
+    compare.check()
+    page.wait_for_timeout(300)
+    assert live()==base
+    compare.uncheck()
+    page.keyboard.press('Control+z')
+    expect(button('Apply blend')).to_be_disabled()
+    page.keyboard.press('Control+y')
+    button('Apply blend').click()
+    painted=png()
+    assert gap(painted,256)<=2
+    assert painted.getpixel((288,256))==before.getpixel((144,240))
+    assert painted.getpixel((288,350))==before.getpixel((288,350))
+    with page.expect_download() as save:page.keyboard.press('Control+s')
+    raw=save.value.path().read_bytes()
+    check_glb(raw,uv,painted)
+    assert list(read_glb(raw)[0][0])==['emissiveMap']
+    page.keyboard.press('Control+z')
+    assert png().tobytes()==before.tobytes()
+    page.keyboard.press('Control+y')
+    assert png().tobytes()==painted.tobytes()
+    print('Texture picker, Emission-only painting, GLB and undo/redo passed',flush=True)
     # Three LODs reference one base-color map. Local edits detach only LOD 2.
     # An optional FBX made from the same GLB exercises the flipped map and
     # captures a real compiler request for native-loader verification.
@@ -197,6 +260,11 @@ with sync_playwright() as pw:
     expect(button('Apply blend')).to_be_in_viewport(ratio=1)
     expect(button('Cancel')).to_be_in_viewport(ratio=1)
     capture('compact')
+    assert page.locator('.inspector').evaluate('el=>el.scrollWidth===el.clientWidth')
+    button('Pick color').click()
+    pick_pixel(512,960,image=result)
+    capture('compact-color')
+    expect(button('Cancel')).to_be_in_viewport(ratio=1)
     assert page.locator('.inspector').evaluate('el=>el.scrollWidth===el.clientWidth')
     assert not errors,errors
     browser.close()
