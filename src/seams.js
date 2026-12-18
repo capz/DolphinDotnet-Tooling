@@ -32,12 +32,77 @@ function edgeSampler(uv, flipY, {start,end,inside}, {width,height}) {
         sign*((ax-cx)*(py-cy)-(ay-cy)*(px-cx)) < 0) return -1
     return 4*(v*width+u)
   }
-  return {length,sample}
+  function depthAt(k){
+    const i=k/4
+    return (i%width+.5-ax)*nx+(Math.floor(i/width)+.5-ay)*ny
+  }
+  return {length,sample,depthAt}
 }
 
 function difference(data, a, b) {
   if (a<0 || b<0 || a===b || data[a+3]!==255 || data[b+3]!==255) return Infinity
   return Math.max(Math.abs(data[a]-data[b]), Math.abs(data[a+1]-data[b+1]), Math.abs(data[a+2]-data[b+2]))
+}
+
+// One explicit selection, including continuous UV edges. Read both sides
+// from the original image, so adjusting the preview never compounds a blend.
+export function blendSharedEdge(map,pair,source,output,coverage,radius,strength){
+  const [a,b]=pair
+  const left=edgeSampler(map.uv,map.flipY,a,map),right=edgeSampler(map.uv,map.flipY,b,map)
+  const l=map.faces[a.fi],r=map.faces[b.fi]
+  if(!left||!right||l<=0||r<=0)return 0
+  let changed=0
+  function side(edge,label,t,i,j){
+    // Sample at half-texel intervals to avoid holes along sloping edges.
+    // Propagate the local color offset only as far as the first marking.
+    for(let d=0;d<radius;d+=.5){
+      const k=edge.sample(t,d)
+      // The first rounded pixel may lie just outside a sloping triangle.
+      if(k<0&&d<.75)continue
+      if(k<0||map.owner[k/4]!==label||source[k+3]!==255)break
+      const depth=edge.depthAt(k)
+      if(depth>=radius)break
+      const onLine=depth<1e-6
+      if(k!==i&&difference(source,i,k)>sourceLimit){
+        if(!onLine)break
+        if(k!==j&&difference(source,j,k)>sourceLimit)continue
+      }
+      const x=Math.max(0,depth-1)/(radius-1),w=Math.round(255*(1-x*x*(3-2*x)))
+      if(w<=coverage[k/4])continue
+      coverage[k/4]=w
+      const amount=w/255*strength/100
+      let different=false
+      for(let c=0;c<3;c++){
+        const from=linear[source[i+c]],midpoint=(from+linear[source[j+c]])/2
+        // A center exactly on a continuous diagonal belongs to either
+        // triangle. Give it the midpoint regardless of rasterization order.
+        const original=linear[source[k+c]]
+        const offset=(midpoint-(onLine?original:from))*amount
+        output[k+c]=srgb(Math.min(65535,Math.max(0,original+offset)))
+        if(output[k+c]!==source[k+c])different=true
+      }
+      if(different){
+        changed++
+        const pixel=k/4
+        map.gutter(output,pixel,pixel%map.width,Math.floor(pixel/map.width))
+      }
+    }
+  }
+  const steps=Math.ceil(2*Math.max(left.length,right.length))
+  for(let s=0;s<steps;s++){
+    const t=(s+.5)/steps
+    // More than half a pixel diagonal gives two distinct samples even
+    // when an unsplit edge runs exactly through a row of texel centers.
+    const i=left.sample(t,.75),j=right.sample(t,.75)
+    if(map.owner[i/4]!==l||map.owner[j/4]!==r)continue
+    const gap=difference(source,i,j)
+    // Use the same contrast limit as manually picked regions. Protect
+    // stripes and decals locally without skipping the rest of the edge.
+    if(!gap||gap>80)continue
+    side(left,l,t,i,j)
+    side(right,r,t,j,i)
+  }
+  return changed
 }
 
 function faceMaterials(mesh, texture, faceCount, slot='map') {

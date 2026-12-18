@@ -45,18 +45,25 @@ export function topology(geo,uv){
     }
     return null
   }
-  // Traverse each manifold split once, with both sides ordered from the
-  // same 3D endpoint. Keep the third vertex to locate the island interior.
-  function* seams(){
+  // Order both sides from the same 3D endpoint, even for mirrored UVs.
+  // Keep the third vertex to locate each triangle's interior.
+  function paired(pair,splitOnly){
+    if(pair?.length!==2)return null
+    const [left,right]=pair
+    if(left.fi===right.fi||pkeys[left.a]===pkeys[left.b])return null
+    if(pkeys[left.a]!==pkeys[right.b]||pkeys[left.b]!==pkeys[right.a])return null
+    if(splitOnly&&keys[left.a]===keys[right.b]&&keys[left.b]===keys[right.a])return null
     const third=({fi,a,b})=>faces[fi].find(i=>i!==a&&i!==b)
+    return [{fi:left.fi,start:left.a,end:left.b,inside:third(left)},
+            {fi:right.fi,start:right.b,end:right.a,inside:third(right)}]
+  }
+  function sharedEdge(a,b){
+    return paired(edges.get([pkeys[a],pkeys[b]].sort().join('|')),false)
+  }
+  function* seams(){
     for(const pair of edges.values()){
-      if(pair.length!==2)continue
-      const [left,right]=pair
-      if(left.fi===right.fi||pkeys[left.a]===pkeys[left.b])continue
-      if(pkeys[left.a]!==pkeys[right.b]||pkeys[left.b]!==pkeys[right.a])continue
-      if(keys[left.a]===keys[right.b]&&keys[left.b]===keys[right.a])continue
-      yield [{fi:left.fi,start:left.a,end:left.b,inside:third(left)},
-             {fi:right.fi,start:right.b,end:right.a,inside:third(right)}]
+      const split=paired(pair,true)
+      if(split)yield split
     }
   }
   function* neighbors(){
@@ -68,7 +75,7 @@ export function topology(geo,uv){
       yield [a.fi,b.fi,joined]
     }
   }
-  return {faces,groups,seams,neighbors,peers:i=>peers.get(keys[i]),island:i=>groups.get(root(i)),twin}
+  return {faces,groups,seams,sharedEdge,neighbors,peers:i=>peers.get(keys[i]),island:i=>groups.get(root(i)),twin}
 }
 export function hitTest(t,uv,x,y,mode,radius){
   let nearest=radius*radius,result
