@@ -173,6 +173,10 @@ The reference radio is an original generated sample with three different meshes.
 
 GLB export is a scene conversion. Unrecognized glTF extensions, exact interpolation, tangents after UV transforms, multi-material UV transforms and original image encoding may differ. The canvas displays raw UVs. Texture transforms can change the sampled region. A material that packs several channels into one texture may require updating several slots. Only **Animation** previews corrected bones and motion. The other tabs display the imported pose. Validate the exported clips and shading in the target application, especially when using GX.
 
+## Future development
+
+The [villager looks proposal](docs/villager-looks.md) describes how TexelDolphin could pair alternative textures with independent UV layouts and let AnimalTown switch looks during play.
+
 ## Automatic Windows releases
 
 Every pull request merged into `main` gets one GitHub Release built from the merge commit. Closing an unmerged PR or pushing a commit directly does not publish a release. The Windows build also runs on proposed PRs without publishing. On Windows the check launches the single EXE in an empty directory and compiles a texture using the bundled DolphinDotNet compiler.
