@@ -252,3 +252,42 @@ header .filename{padding-right:0}
 .result-actions{justify-content:flex-end;gap:.85em;margin-top:.35em}
 .result-actions button{width:auto;border:1px solid #858492;font-size:1.02em;padding:.65em 1.15em}
 .result-actions .primary{border-color:var(--accent)}
+
+/* Each preview owns its own lens, sampler and lighting. */
+.viewport{container-type:size;background:#292932}
+.view-surface{position:absolute;inset:0}
+.game-surface{width:min(100cqw,133.33333cqh);height:min(75cqw,100cqh);margin:auto}
+.viewport .overlay{justify-content:flex-start;gap:.72em;flex-wrap:wrap}
+.viewport .overlay .tools{margin-left:auto}
+.viewport .overlay select.preview-mode{width:9.6em}
+.preview-controls{position:absolute;bottom:.76em;left:50%;transform:translateX(-50%);display:flex;align-items:center;
+  white-space:nowrap;max-width:96%;padding:.4em .85em;border:1px solid #ffffff47;border-radius:2em;
+  background:#1d1d25f2;box-shadow:0 3px 12px #0003;font-size:.94em}
+.preview-controls>*{display:flex;align-items:center;padding:0 1.15em;height:1.75em;gap:.45em}
+.preview-controls>*+*{border-left:1px solid #ffffff38;border-radius:0}
+.preview-controls select{background-color:transparent;border:0;border-radius:0;box-shadow:none;padding-right:.5em}
+.preview-controls>select:not(:only-child){border-left:1px solid #ffffff38;margin-right:.85em}
+.preview-controls>select:only-child{padding-left:.55em}
+.preview-controls option{background:var(--bar)}
+.preview-controls .lighting select{padding-left:0}
+.preview-controls .lighting svg{color:#f7b755}
+.preview-controls button[aria-pressed=true]{color:var(--accent);background:#b48bfa1a}
+.preview-controls .resolution{padding-right:.65em}
+@container(max-width:770px){
+  .preview-controls{font-size:.84em;bottom:.6em}
+  .preview-controls>*{padding-left:.7em;padding-right:.7em}
+}
+@container(max-width:620px){
+  .preview-controls .resolution{display:none}
+  .preview-controls{left:auto;right:.8em;transform:none;padding-block:.3em}
+  .viewport .overlay{left:.8em;right:.8em;gap:.5em;font-size:.92em}
+}
+@container(max-width:500px){
+  .preview-controls button span{display:none}
+  .viewport .overlay .tools{position:static}
+  .viewport .overlay{font-size:.85em}
+}
+@container(max-width:395px){
+  .preview-controls .lighting svg{display:none}
+  .preview-controls{font-size:.8em}
+}

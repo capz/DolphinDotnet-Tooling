@@ -24,6 +24,12 @@ Each project includes the imported GLB or FBX, any referenced external texture f
 
 Undo history starts fresh when you reopen. Apply or cancel any pending Feather brush blend before saving. GLB and DolphinDotNet exports contain the finished model only. Keep the project to edit the priorities again.
 
+## Preview a villager in game lighting
+
+Use the menu beside **LOD** in any 3D viewport. **Studio** keeps the original editor lighting. **GameCube GX** previews DolphinDotNet's texture and lighting stages. **AnimalTown** adds time of day, automatic or manual texture limits, and a **Game camera** button that renders at 640 × 480. Click **Frame model** to return to the selected lens's starting view.
+
+In **LOD Compare**, pick a different mode on each side and keep **Link cameras** on to compare the same angle. The preview controls leave your model, optimizer settings and export options unchanged. See [the six-frame comparison with Dolphin](docs/gx-preview/README.md) for measurements, screenshots and limits.
+
 ## Tools
 
 - **LOD Compare** shows a reference on the left and the editable level on the right. Pick the right viewport's LOD using the filmstrip. Toggle camera linking, wireframe or drag mode independently. Left drag orbits, right drag pans and the wheel zooms. The bottom slider scales the preview distance relative to the starting view. It does not configure game switching distances.
@@ -221,7 +227,7 @@ For the scripted checks, install Python Playwright, Pillow and Chromium. After p
 
 Run `python3 tests/animation.py "$out/animation" /path/to/fox.glb /path/to/fox.fbx` to check playback, handle drags, per-clip and all-clip offsets, pivots, project reload, optimization and export. Supply a skinned, textured GLB with Walking and Running clips and a LeftForeArm bone. The final animated FBX argument is optional. The script captures screenshots and writes `animation-export.json` for the compiler bridge. The rig unit tests use a generated skeleton and need no external assets.
 
-Run `python3 tests/eyes.py "$out/eyes" ../AnimalTown/assets/models/villagers/villager_wolf.glb ../AnimalTown/assets/models/villagers/villager_cockerspaniel.glb` to check dragging, scaling, independent placement, motion, approved order, project and GLB reload, LOD previews, priority painting and compiler handoff. The spaniel is optional. The unit tests cover every face and preset pairing without external models.
+After `npm run build`, run `python3 tests/eyes.py "$out/eyes" ../AnimalTown/assets/models/villagers/villager_wolf.glb ../AnimalTown/assets/models/villagers/villager_cockerspaniel.glb` to check dragging, scaling, independent placement, motion, approved order, project and GLB reload, LOD previews, priority painting and compiler handoff. The spaniel is optional. The unit tests cover every face and preset pairing without external models.
 
 Run `python3 tests/polygons.py` for face selection, boundary isolation, automatic blending, repeat edits and combined undo/redo. It accepts a screenshot directory, the packaged web directory and optionally the three-LOD Field_Radio.fbx fixture. The FBX pass writes `polygon-export.json` in the screenshot directory for the compiler bridge.
 

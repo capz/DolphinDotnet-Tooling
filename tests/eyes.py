@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright,expect
 out=Path(sys.argv[1]).resolve()
 out.mkdir(parents=True,exist_ok=True)
 source=Path(sys.argv[2]).resolve()
-web=Path(__file__).resolve().parents[1]/'release/TexelDolphin/web'
+web=Path(__file__).resolve().parents[1]/'dist'
 
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path='/usr/bin/chromium',
@@ -157,6 +157,11 @@ with sync_playwright() as pw:
     timeline=page.get_by_role('slider',name='Animation time')
     timeline.click(position={'x':timeline.bounding_box()['width']*.45,'y':5})
     shot('animation-eyes')
+    option('Preview mode rig').select_option('AnimalTown')
+    btn('Play').click()
+    page.wait_for_timeout(300)
+    btn('Pause').click()
+    shot('animated-town')
     check_eyes(rig,1)
     option('Animation clip').select_option(label='Rest pose')
     page.get_by_role('switch',name='Show bones').check()
@@ -182,6 +187,23 @@ with sync_playwright() as pw:
     check_eyes('.pair .viewport canvas',2)
     check_eyes('.filmstrip img',4)
     shot('compare')
+    option('Preview mode a').select_option('GameCube GX')
+    expect(option('Preview mode b')).to_have_value('Studio')
+    option('Preview mode b').select_option('AnimalTown')
+    wire=page.get_by_title('Toggle wireframe').last
+    if wire.get_attribute('class')=='on':wire.click()
+    check_eyes('.pair .viewport canvas',2)
+    btn('4×').click()
+    expect(option('Preview texture limit b')).to_contain_text('Auto · 32 px')
+    btn('1×').click()
+    expect(option('Preview texture limit b')).to_contain_text('Auto · 128 px')
+    option('Preview texture limit b').select_option('32')
+    option('Lighting b').select_option('Sunset')
+    expect(option('Preview texture limit a')).to_have_value('256')
+    expect(option('Level of detail b')).to_have_value('3')
+    shot('lod-gx')
+    # The turquoise-pixel probe assumes neutral outdoor light.
+    option('Lighting b').select_option('Noon')
     load('Wolf-optimized.tdproj',saved(True))
     check_eyes('.pair .viewport canvas',2)
     check_eyes('.filmstrip img',4)
@@ -210,6 +232,17 @@ with sync_playwright() as pw:
     page.locator('.tint-list button').filter(has_text='Dusk').click()
     assert page.locator(".tint-list .chosen i").evaluate("el=>getComputedStyle(el).backgroundColor")=="rgb(162, 146, 230)"
     shot('tints')
+    option('Preview mode tints').select_option('AnimalTown')
+    shot('town-tints')
+    btn('Game camera tints').click()
+    camera=page.get_by_label('3D view tints')
+    assert camera.evaluate('c=>[c.width,c.height]')==[640,480]
+    shot('town-camera')
+    frame=camera.evaluate('c=>c.toDataURL()')
+    option('Lighting tints').select_option('Night')
+    assert frame!=camera.evaluate('c=>c.toDataURL()')
+    option('Lighting tints').select_option('Noon')
+    btn('Game camera tints').click()
     check_eyes('canvas[aria-label="3D view tints"]',1)
     page.get_by_role('switch',name='Show original').click()
     shot('original')
