@@ -8,6 +8,8 @@ import {scopedScene} from './assets'
 import {ModelBrush} from './FeatherBrush'
 import {viewportInput} from './viewportInput'
 import {activeTint,tintValues,tintCover} from './tints.js'
+import {defaultPreview,gxPreview,lighting,textureBand,townCamera} from './gxPreview'
+import {PreviewControls} from './PreviewControls'
 import {createEyeMesh} from './eyeMesh.js'
 
 export function displayPositions(mesh){
@@ -22,14 +24,17 @@ export function displayPositions(mesh){
   return attr
 }
 
-function studio(canvas,asset,slot) {
+function studio(canvas,asset,slot,onBand) {
   const previewLod=slot==='a'||slot==='b'||slot==='thumbnail'||slot==='tints'
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,preserveDrawingBuffer:true})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(26,1,.02,120)
   const axes=slot!=='thumbnail'?new ViewHelper(camera,{
     offsetWidth:128,offsetHeight:128,
-    getBoundingClientRect:()=>{const r=canvas.getBoundingClientRect();return {left:r.left,top:r.bottom-128,right:r.left+128,bottom:r.bottom}}
+    getBoundingClientRect:()=>{
+      const r=canvas.getBoundingClientRect(),dim=128*renderer.getPixelRatio()
+      return {left:r.left,top:r.bottom-dim*r.height/canvas.height,right:r.left+dim*r.width/canvas.width,bottom:r.bottom}
+    }
   }):null
   if(axes){
     axes.setLabels('X','Y','Z')
@@ -76,6 +81,19 @@ function studio(canvas,asset,slot) {
   const overlay=new T.MeshBasicMaterial({wireframe:true,color:0xfff5ec,transparent:true,opacity:.37,depthWrite:false})
   let model,wire=false,highlight,clearDecoration,drawOverlay,eyes
   const uniform={value:new T.Vector4()},materials=new Map()
+  const environmentRGB={value:new T.Color(0xffffff)}
+  stage.userData.environmentRGB=environmentRGB
+  const gx=gxPreview(uniform,environmentRGB)
+  let settings=defaultPreview,band=128,focusDistance=0
+  const unit=Math.max(.001,extent.y/townCamera.modelHeight)
+  function configure(next){
+    const town=next.mode==='AnimalTown'
+    if(next.mode==='Studio')gx.dispose()
+    settings=next
+    environmentRGB.value.setHex(town?lighting[next.light]:0xffffff,T.NoColorSpace)
+    camera.fov=town&&next.game?townCamera.fov:26
+    camera.updateProjectionMatrix()
+  }
   function setTint(tint){
     uniform.value.fromArray(tintValues(tint)).multiplyScalar(1/255)
     if(eyes)eyes.update(tintCover(asset.eyes,tint))
@@ -109,11 +127,12 @@ function studio(canvas,asset,slot) {
       if(o.isMesh)o.material=Array.isArray(o.material)?o.material.map(previewMaterial):previewMaterial(o.material)
     })
     brush?.display(model)
+    gx.bind(model)
     clearDecoration=decorate?.(model)
     stage.add(model)
     // Keep the eye mesh separate from the model used for editing and export.
     if(previewLod&&asset.eyes){
-      eyes??=createEyeMesh(asset)
+      eyes??=createEyeMesh(asset,environmentRGB)
       stage.add(eyes.mesh)
     }
     setTint(activeTint(asset))
@@ -147,70 +166,122 @@ function studio(canvas,asset,slot) {
       o.add(highlight)
     })
   }
+  const focus=new T.Vector3()
   function fit(zoom=1){
+    if(settings.mode==='AnimalTown'&&settings.game){
+      focus.set(0,-extent.y/2,0)
+      camera.position.set(0,townCamera.height*unit,townCamera.back*unit).add(focus)
+      focusDistance=camera.position.distanceTo(focus)
+      camera.lookAt(focus)
+      return
+    }
+    focus.set(0,0,0)
     const limit=Math.max((extent.x+.26*extent.z)/camera.aspect,extent.y+.2*extent.z)
     const dist=(limit*1.009/(2*Math.tan(13*Math.PI/180))+extent.z*.32)*zoom
+    focusDistance=dist
     camera.position.set(.44,.16,1).normalize().multiplyScalar(dist)
     camera.lookAt(0,0,0);camera.updateProjectionMatrix()
   }
-  function render(){
+  function drawScene(){
     renderer.render(scene,camera)
     if(wire){
       ground.visible=false;scene.background=null;scene.overrideMaterial=overlay
       renderer.autoClear=false;renderer.render(scene,camera)
-      renderer.autoClear=true;scene.overrideMaterial=null;scene.background=new T.Color(0x555562);ground.visible=true
+      renderer.autoClear=true;scene.overrideMaterial=null;scene.background=new T.Color(0x555562)
+    }
+  }
+  function render(){
+    const town=settings.mode==='AnimalTown'
+    ground.visible=settings.mode==='Studio'||(town&&!settings.game)
+    if(settings.mode==='Studio')drawScene()
+    else{
+      // One isolated villager has no player distance. Use zoom beyond the
+      // initial framing as an offset from the focused player, in world units.
+      if(town){
+        const next=textureBand((camera.position.distanceTo(focus)-focusDistance)/unit)
+        if(band!==next){band=next;onBand(band)}
+      }
+      const limit=town?(settings.townLimit||band):settings.gxLimit
+      gx.draw(renderer,town,limit,drawScene)
     }
     if(axes){
       renderer.autoClear=false;axes.render(renderer);renderer.autoClear=true
     }
     drawOverlay?.()
   }
-  return {renderer,camera,axes,fit,select,render,setTint,mark,stage,setOverlay:fn=>drawOverlay=fn,setWire:v=>wire=v,
-    dispose:()=>{releaseMaterials();clearDecoration?.();eyes?.dispose();axes?.dispose();ground.geometry.dispose();ground.material.dispose();overlay.dispose();env.dispose();renderer.dispose()}}
+  return {renderer,camera,axes,fit,focus,configure,select,render,setTint,mark,stage,setOverlay:fn=>drawOverlay=fn,setWire:v=>wire=v,
+    dispose:()=>{gx.dispose();releaseMaterials();clearDecoration?.();eyes?.dispose();axes?.dispose();ground.geometry.dispose();ground.material.dispose();overlay.dispose();env.dispose();renderer.dispose()}}
 }
 
 export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,selection,onTextureDrag,stopTextureDrag,brush,decorate,brushRadius,children,tint}){
   const canvas=useRef(),viewer=useRef(),[pan,setPan]=useState(false)
+  const [settings,setSettings]=useState(()=>views.previews?.[slot]??defaultPreview)
+  const [automatic,setAutomatic]=useState(128)
+  const game=settings.mode==='AnimalTown'&&settings.game
+  function configure(patch){
+    const next={...settings,...patch}
+    views.previews??={}
+    views.previews[slot]=next
+    setSettings(next)
+  }
   const ring=useRef()
   const info=useRef()
-  info.current={index,wire,onPick,onTextureDrag,brush}
+  info.current={index,wire,onPick,onTextureDrag,brush,settings,game}
   const mapping=!!onTextureDrag
   useEffect(()=>{
     const el=canvas.current
-    const s=studio(el,asset,slot),controls=new OrbitControls(s.camera,el)
-    controls.minDistance=.2;controls.maxDistance=40
+    const s=studio(el,asset,slot,setAutomatic),controls=new OrbitControls(s.camera,el)
+    // A tall villager starts at 18 units with the game lens. Allow the
+    // distance slider to reach the far texture band without hitting the clip plane.
+    controls.minDistance=.2;controls.maxDistance=s.camera.far*.9
     controls.mouseButtons.RIGHT=T.MOUSE.PAN
     const v=viewer.current={...s,controls,reset(){
-      controls.target.set(0,0,0);s.fit()
+      s.fit();controls.target.copy(s.focus)
       controls.update();s.render()
     },zoom(ratio){
       s.camera.position.sub(controls.target).multiplyScalar(ratio).add(controls.target);controls.update()
     }}
     let syncing=false
     v.copy=source=>{
-      syncing=true;s.camera.position.copy(source.camera.position)
-      controls.target.copy(source.controls.target);controls.update();s.render();syncing=false
+      syncing=true
+      controls.target.copy(source.controls.target)
+      // Linked panes can have different lenses. Match subject magnification.
+      const lens=f=>Math.tan(T.MathUtils.degToRad(f/2))
+      s.camera.position.copy(source.camera.position).sub(controls.target)
+        .multiplyScalar(lens(source.camera.fov)/lens(s.camera.fov)).add(controls.target)
+      controls.update();s.render();syncing=false
     }
     const change=()=>{
       s.render()
       if(!syncing&&views.linked&&(slot==='a'||slot==='b'))views[slot==='a'?'b':'a']?.copy(v)
     }
-    const resize=()=>{
+    v.resize=()=>{
       const w=el.clientWidth,h=el.clientHeight
       if(!w||!h)return
       v.cancelDrag?.()
-      s.renderer.setSize(w,h,false)
-      s.camera.aspect=w/h;v.reset()
+      const {game}=info.current
+      s.renderer.setPixelRatio(game?1:Math.min(window.devicePixelRatio,2))
+      s.renderer.setSize(game?640:w,game?480:h,false)
+      s.camera.aspect=game?4/3:w/h
+      v.game=game
+      v.reset()
     }
     views[slot]=v
     s.select(info.current.index)
     s.setWire(info.current.wire)
-    resize()
+    s.configure(info.current.settings)
+    v.resize()
     controls.addEventListener('change',change)
-    const obs=new ResizeObserver(resize);obs.observe(el)
+    const obs=new ResizeObserver(v.resize);obs.observe(el)
     const disconnect=viewportInput(el,v,info)
     return ()=>{obs.disconnect();disconnect();controls.dispose();s.dispose();delete views[slot]}
   },[asset,slot,views])
+  useEffect(()=>{
+    const v=viewer.current
+    v.configure(settings)
+    if(game!==v.game)v.resize()
+    else v.render()
+  },[settings,game])
   useEffect(()=>{
     viewer.current.cancelDrag()
     if(mapping)setPan(false)
@@ -224,6 +295,7 @@ export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,
   useEffect(()=>{viewer.current.setWire(wire);viewer.current.render()},[wire])
   useEffect(()=>{viewer.current.controls.mouseButtons.LEFT=pan?T.MOUSE.PAN:T.MOUSE.ROTATE},[pan])
   return <section className="viewport">
+    <div className={'view-surface'+(game?' game-surface':'')}>
     <canvas ref={canvas} aria-label={'3D view '+slot} style={{cursor:brush||brushRadius?'crosshair':mapping||pan?'move':'grab'}}
       onPointerMove={e=>{if(ring.current){
         const r=e.currentTarget.getBoundingClientRect()
@@ -231,17 +303,23 @@ export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,
       }}} onPointerLeave={()=>{if(ring.current)ring.current.style.display='none'}}/>
     {!!brushRadius&&<i className="paint-ring" ref={ring} style={{width:2*brushRadius,height:2*brushRadius}}/>}
     {brush&&viewer.current&&<ModelBrush brush={brush} view={viewer.current}/>}
+    </div>
     <div className="overlay">
     {choose&&<select aria-label={'Level of detail '+slot} value={index} onChange={e=>choose(+e.target.value)}>
       {asset.variants.map((l,i)=><option key={i} value={i}>{l.label}</option>)}
     </select>}
     {children}
+    <select className="preview-mode" aria-label={'Preview mode '+slot} value={settings.mode}
+      onChange={e=>configure({mode:e.target.value})}>
+      <option>Studio</option><option>GameCube GX</option><option>AnimalTown</option>
+    </select>
     <div className="tools">
       <button title="Pan with left mouse" className={pan?'on':''} onClick={()=>{if(stopTextureDrag?.()!==false)setPan(true)}}><ArrowsOutCardinal/></button>
       <button title="Orbit with left mouse" onClick={()=>{stopTextureDrag?.();setPan(false)}}><ArrowsClockwise/></button>
       <button title="Toggle wireframe" className={wire?'on':''} onClick={()=>setWire(!wire)}><Polygon/></button>
       <button title="Frame model" onClick={()=>viewer.current.reset()}><FrameCorners/></button>
     </div></div>
+    <PreviewControls {...{slot,settings,automatic}} change={configure}/>
   </section>
 }
 

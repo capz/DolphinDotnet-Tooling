@@ -5,7 +5,7 @@ import {bonesOf} from './rig.js'
 
 // Share the Eyes tab's bind frame across LODs. A coarser silhouette or a
 // smaller atlas must not change the unit used for the saved placement.
-export function createEyeMesh(asset){
+export function createEyeMesh(asset,environmentRGB={value:new T.Color(0xffffff)}){
   const box=new T.Box3()
   for(const mesh of asset.meshes){
     const g=mesh.geometry
@@ -22,6 +22,13 @@ export function createEyeMesh(asset){
   geometry.setAttribute('position',positions)
   geometry.setAttribute('color',colors)
   const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false}))
+  // The town environment affects eyes, the body palette never does.
+  mesh.material.onBeforeCompile=shader=>{
+    shader.uniforms.environmentRGB=environmentRGB
+    shader.fragmentShader='uniform vec3 environmentRGB;\n'+shader.fragmentShader.replace(
+      '#include <colorspace_fragment>',
+      'gl_FragColor=sRGBTransferEOTF(sRGBTransferOETF(gl_FragColor)*vec4(environmentRGB,1.));\n#include <colorspace_fragment>')
+  }
   mesh.frustumCulled=false
   mesh.raycast=()=>{} // Keep priority painting on the underlying villager.
 
@@ -51,7 +58,7 @@ export function createEyeMesh(asset){
 // Bind once in the unedited rest pose. Both previews use the same head/jaw
 // weights and the same pivot compensation as the skinned mesh.
 export function createRigEyes(asset,stage,root){
-  const eyes=createEyeMesh(asset)
+  const eyes=createEyeMesh(asset,stage.userData.environmentRGB)
   stage.updateMatrixWorld(true)
   const toWorld=stage.matrixWorld.clone().multiply(eyes.toModel)
   const inverse=stage.matrixWorld.clone().invert()

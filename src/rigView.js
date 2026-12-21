@@ -124,12 +124,11 @@ export function rigView(view,asset,bones,state){
     }
   }
   function draw(){
-    const ratio=view.renderer.getPixelRatio()
     width=canvas.clientWidth;height=canvas.clientHeight
     if(overlay.width!==canvas.width||overlay.height!==canvas.height){
       overlay.width=canvas.width;overlay.height=canvas.height
     }
-    ctx.setTransform(ratio,0,0,ratio,0,0)
+    ctx.setTransform(canvas.width/width,0,0,canvas.height/height,0,0)
     ctx.clearRect(0,0,width,height)
     points=[];handles=[]
     const {shown,selected,playing}=state.current

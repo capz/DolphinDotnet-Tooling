@@ -24,7 +24,7 @@ export function eyeView(view,asset,state){
   const fit=()=>state.current.p
   function frame(){
     const p=fit()
-    if(!p||state.current.angle==='Full body'){view.reset();return}
+    if(view.game||!p||state.current.angle==='Full body'){view.reset();return}
     const portrait=catalog[p.host].face[5]
     const target=point(0,catalog[p.host].face[1],0).applyMatrix4(toWorld)
     const span=portrait*unit*stage.scale.x/Math.min(1,camera.aspect)
@@ -52,8 +52,7 @@ export function eyeView(view,asset,state){
     if(overlay.width!==canvas.width||overlay.height!==canvas.height){
       overlay.width=canvas.width;overlay.height=canvas.height
     }
-    const ratio=view.renderer.getPixelRatio()
-    ctx.setTransform(ratio,0,0,ratio,0,0)
+    ctx.setTransform(canvas.width/width,0,0,canvas.height/height,0,0)
     ctx.clearRect(0,0,width,height)
     handles=[]
     if(!p||original||playing||!mesh.visible)return
