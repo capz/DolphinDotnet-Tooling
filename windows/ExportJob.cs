@@ -10,7 +10,7 @@ internal sealed record ExportResult(string? folder,List<string> saved,Dictionary
 // Each level is independent. A folder becomes visible under its final name
 // only after every level has been attempted and its outcome recorded.
 internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int mips,bool approximate,
-    Dictionary<string,string>? preparationErrors=null)
+    Dictionary<string,string>? preparationErrors=null,Dictionary<string,double>? skinLoss=null)
 {
     internal ExportResult Compile(string destination)
     {
@@ -39,6 +39,8 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
                     saved.Add(name);
                     warning |= budget>=8*1024*1024;
                     report.Add($"Saved   {name}   {package.Length:N0} bytes   package plus texture payload {budget:N0} bytes\n{log}");
+                    if(skinLoss!=null&&skinLoss.TryGetValue(name,out double loss))
+                        report.Add($"Skinning kept up to four bones per vertex. The largest share of weight discarded on one vertex was {loss:P2}.");
                 }
                 catch(Exception ex) when(ex is not OutOfMemoryException)
                 {

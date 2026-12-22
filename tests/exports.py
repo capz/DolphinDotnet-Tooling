@@ -7,7 +7,7 @@ from panel import seam_panel
 
 out=Path(sys.argv[1]).resolve()
 bridge=Path(sys.argv[2]).resolve()
-web=Path(__file__).resolve().parents[1]/'release/TexelDolphin/web'
+web=Path(sys.argv[3]).resolve() if len(sys.argv)>3 else Path(__file__).resolve().parents[1]/'release/TexelDolphin/web'
 out.mkdir(parents=True,exist_ok=True)
 results=[]
 opened=[]
@@ -53,6 +53,27 @@ def material_levels():
         if level==3:material['occlusionTexture']={'index':0}
         doc['materials'].append(material)
     return repack(raw,doc)
+
+def skinned_panel():
+    # Normalizing only WEIGHTS_0 would put joint 0 ahead of joint 4.
+    raw=seam_panel(False)
+    end=20+struct.unpack_from('<I',raw,12)[0]
+    doc=json.loads(raw[20:end])
+    payload=bytearray(raw[end+8:])
+    doc['nodes'][0]['skin']=0
+    doc['nodes'].extend({'name':f'Bone{i}'} for i in range(8))
+    doc['scenes'][0]['nodes'].extend(range(1,9))
+    doc['skins']=[{'joints':list(range(1,9))}]
+    attrs=doc['meshes'][0]['primitives'][0]['attributes']
+    for name,row in [('JOINTS_0',[0,1,2,3]),('WEIGHTS_0',[60,30,22,16]),
+                     ('JOINTS_1',[4,5,6,7]),('WEIGHTS_1',[70,35,16,6])]:
+        attrs[name]=len(doc['accessors'])
+        doc['accessors'].append({'bufferView':len(doc['bufferViews']),'componentType':5121,
+            'count':8,'type':'VEC4','normalized':name.startswith('WEIGHTS')})
+        doc['bufferViews'].append({'buffer':0,'byteOffset':len(payload),'byteLength':32})
+        payload.extend(row*8)
+    doc['buffers'][0]['byteLength']=len(payload)
+    return repack(raw[:end]+struct.pack('<I4s',len(payload),b'BIN\0')+payload,doc)
 
 def desktop(job):
     if job=='openExportFolder':
@@ -223,6 +244,31 @@ with sync_playwright() as pw:
     btn('All').click()
     expect(btn('Export 4 models')).to_be_enabled()
     print('Native emission, AO, diffuse, explicit approximation and selected GLB and DNMD outputs passed.',flush=True)
+    load('Skinned.glb',skinned_panel())
+    btn('LOD Compare').click()
+    target.select_option('dndmodel')
+    export(1,1)
+    folder=Path(results[-1]['folder'])
+    report=(folder/'Export.txt').read_text()
+    assert '23.53' in report.replace(',','.')
+    model=(folder/results[-1]['saved'][0]).read_bytes()
+    # Mesh section count, 44-byte primitive header, then 48 bytes before joint IDs.
+    start=struct.unpack_from('>I',model,36)[0]+4+44+48
+    data=struct.unpack_from('>4I4f',model,start)
+    assert data[:4]==(4,0,5,1)
+    assert all(abs(w-n/195)<1e-6 for w,n in zip(data[4:],[70,60,35,30]))
+    btn('Close').click()
+    with page.expect_download() as save:page.keyboard.press('Control+s')
+    raw=save.value.path().read_bytes()
+    end=20+struct.unpack_from('<I',raw,12)[0]
+    doc=json.loads(raw[20:end])
+    attrs=doc['meshes'][0]['primitives'][0]['attributes']
+    for key,row in [('WEIGHTS_0',[60,30,22,16]),('WEIGHTS_1',[70,35,16,6])]:
+        acc=doc['accessors'][attrs[key]]
+        buf=doc['bufferViews'][acc['bufferView']]
+        off=end+8+buf.get('byteOffset',0)+acc.get('byteOffset',0)
+        assert acc['normalized'] and list(raw[off:off+4])==row
+    print('Four strongest joints in native output and eight original GLB weights passed.',flush=True)
     assert not errors,errors
     browser.close()
     print('Optimized 32 px LOD saved despite detail warning and an earlier compiler error. Full export passed.',flush=True)

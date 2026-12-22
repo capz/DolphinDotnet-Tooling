@@ -5,6 +5,7 @@ import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {zipSync} from 'fflate'
 import {makeDemo} from './demo'
+import {preserveSkinWeights,previewSkin,exportSkin} from './skinWeights.js'
 import {exportBatch} from './exportBatch.js'
 import {applyRig,bonesOf,nameTargets} from './rig.js'
 import {decodeTints,tintExtension} from './tints.js'
@@ -26,6 +27,7 @@ export function indexScene(root,name,clips=[],demo=false){
   root.traverse(m=>{
     if(!m.isMesh)return
     m.geometry=m.geometry.clone()
+    previewSkin(m)
     // UV editing requires mutable float attributes, including normalized and interleaved accessors.
     for(const [key,a] of Object.entries(m.geometry.attributes)){
       if(!/^uv\d*$/.test(key))continue
@@ -99,7 +101,7 @@ export async function readAsset(files){
     const bytes=await file.arrayBuffer()
     let root,clips,eyes,tints
     if(/\.glb$/i.test(file.name)){
-      const gltf=await new GLTFLoader(manager).parseAsync(bytes,'')
+      const gltf=await new GLTFLoader(manager).register(preserveSkinWeights).parseAsync(bytes,'')
       root=gltf.scene; clips=gltf.animations
       tints=gltf.parser.json.asset.extras?.dndTints
       eyes=gltf.parser.json.asset.extras?.animalTownEyes
@@ -149,14 +151,18 @@ export async function readAsset(files){
   }
 }
 
-export async function exportGlb(asset,idx=null,game=false,limit=Infinity,approximate=false){
+export async function exportGlb(asset,idx=null,game=false,limit=Infinity,approximate=false,report={}){
   const scene=scopedScene(asset,idx)
   const animations=applyRig(scene,asset.clips,asset.rig)
-  if(game)scene.traverse(o=>{
-    if(!o.isMesh||!o.visible)return
+  scene.traverseVisible(o=>{
+    if(!o.isMesh)return
+    const original=o.geometry
+    const dropped=exportSkin(o,game)
+    if(!game)return
+    if(dropped!=null)report.maxDropped=Math.max(report.maxDropped??0,dropped)
     if(o.geometry.attributes.tangent){
       if(!approximate&&mats(o).some(m=>m.normalMap))throw Error('Normal mapping uses tangents. Bake the material or enable Approximate PBR to use diffuse shading.')
-      o.geometry=o.geometry.clone()
+      if(o.geometry===original)o.geometry=original.clone()
       o.geometry.deleteAttribute('tangent')
     }
     if(o.geometry.attributes.position.count>65535)throw Error(o.name+' exceeds 65,535 vertices. Split this primitive first.')
@@ -199,11 +205,14 @@ export async function exportFiles(asset,ids,format,options){
   const names=outputNames(asset,ids,format),game=format==='dndmodel'
   if(game&&!bridge)throw Error('Open TexelDolphin.exe on Windows to compile .dndmodel files. The browser preview can export embedded GLBs.')
   const levels=names.map((name,i)=>({name,label:asset.variants[ids[i]].label}))
+  const skinLoss={}
   return exportBatch(levels,async i=>{
-    const data=await exportGlb(asset,ids[i],game,game?Infinity:options.limit||Infinity,options.approximate)
+    const report={}
+    const data=await exportGlb(asset,ids[i],game,game?Infinity:options.limit||Infinity,options.approximate,report)
+    if(report.maxDropped!=null)skinLoss[names[i]]=report.maxDropped
     return game?toBase64(data):data
   },(files,preparationErrors)=>{
-    if(game)return desktopRequest({files,preparationErrors,...options})
+    if(game)return desktopRequest({files,preparationErrors,skinLoss,...options})
     const download=names.length===1?names[0]:asset.stem+'_LODs.zip'
     saveBlob(names.length===1?files[names[0]]:zipSync(files,{level:1}),download)
     return {download,saved:Object.keys(files)}

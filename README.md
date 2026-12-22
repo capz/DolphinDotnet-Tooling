@@ -81,6 +81,12 @@ The preset IDs, face patches, joint fits, polygon shapes and colors come from [A
 
 **Ctrl+S** writes a GLB with the corrected transforms, animation keys and skin binding. Use **LOD Compare** to export individual GLBs or compile DolphinDotNet models. Scrubbing only previews a pose and never replaces an animation with a still frame. FBX is an import format.
 
+### GLB models with extra bone weights
+
+Open the original GLB or its project and export as usual. If a mesh includes `JOINTS_1` and `WEIGHTS_1` or further sets, TexelDolphin combines repeated influences of the same bone, keeps the four strongest per vertex and normalizes their weights for preview and DolphinDotNet export. This works with either setting of **Approximate PBR**. The skeleton and animation clips stay intact.
+
+The original weight sets stay available in GLB copies and projects. For each converted LOD, `Export.txt` reports the highest percentage of weight discarded on any one vertex. The percentage measures weight loss. Actual movement depends on the pose. Check bends in **Animation** if the value is high.
+
 ### Choose which LODs to export
 
 In **LOD Compare → LODs to export**, check the filenames you want. **All** selects every level, **None** clears the list and **Current** selects only the level in the right viewport. Changing the preview or switching between DolphinDotNet and glTF keeps your choices. Opening a model or applying a new optimization selects all levels again.
