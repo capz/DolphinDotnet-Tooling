@@ -21,6 +21,7 @@ import {
 } from '@phosphor-icons/react'
 import '@fontsource-variable/inter'
 import './echo.css'
+import { DolphinWordmark } from '../src/DolphinWordmark.jsx'
 import { uid, byId, connect, outputs, cleanName, unique, validateGraph, countOK } from './model.js'
 import { Button, Field, Pick, time } from './Controls.jsx'
 import { Samples, ExportOptions } from './Samples.jsx'
@@ -398,7 +399,7 @@ function App() {
           e.target.value = ''
         }}
       />
-      <header className="row">
+      <header className="row wordmark-header">
         <div className="brand row">
           <Waveform weight="bold" />
           Echo
@@ -448,6 +449,7 @@ function App() {
           <DownloadSimple />
           Export
         </button>
+        <DolphinWordmark />
       </header>
       <div className="row toolbar">
         <button className={tab ? '' : 'tabon'} onClick={() => changeTab(0)}>
