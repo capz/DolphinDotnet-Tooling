@@ -63,6 +63,9 @@ API(open_bank) int open_bank(uint8_t *bytes, unsigned length, int index) {
 API(set_input) int set_input(unsigned id, unsigned type, float value) {
   return sb_set(player, id, type, value);
 }
+API(input_value) float input_value(unsigned id) {
+  return player && id < sb_word(player->graph, 5) ? player->values[id] : 0;
+}
 API(info) unsigned info(unsigned kind) {
   if (!player)
     return 0;
@@ -87,6 +90,12 @@ API(info) unsigned info(unsigned kind) {
     if (player->top)
       player->loops[player->top - 1 - player->first].exit = 1;
     return 0;
+  case 8:
+    return player->pending ? player->pending - player->first : 0;
+  case 9:
+    return player->pending ? player->due - player->clock : 0;
+  case 10:
+    return player->error;
   default:
     return 0;
   }

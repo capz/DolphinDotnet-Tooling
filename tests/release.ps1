@@ -50,11 +50,14 @@ try {
 $folder = New-Item -ItemType Directory -Path (Join-Path $work 'Audio')
 $audio = Copy-Item "$files/$echoName" $folder -PassThru
 if ($audio.VersionInfo.FileVersion -ne "$Version.0") { throw 'Wrong Echo version' }
-$editor = Start-Process $audio.FullName -ArgumentList '--smoke' -WorkingDirectory $folder -PassThru
+# Original 64-frame stereo fixture from tests/generate_audio_fixtures.py in the SDK.
+$adx = Join-Path $folder 'Loop example.adx'
+[IO.File]::WriteAllBytes($adx, [Convert]::FromBase64String('gAAAPAISBAIAAFYiAAAAQAH0AwAAAAAAAAAAAQAAAAMAAAAAAAAAKAAAAAAAAAAAAAAAAAAAAAAAAChjKUNSSQAAEvgAAAAAAAAAAAAAAAAAAAAAEvgAAAAAAAAAAAAAAAAAAAAAEvgAAAAAAAAAAAAAAAAAAAAAEvgAAAAAAAAAAAAAAAAAAA=='))
+$editor = Start-Process $audio.FullName -ArgumentList "--smoke `"$adx`"" -WorkingDirectory $folder -PassThru
 try {
     if (!$editor.WaitForExit(60000)) { throw 'Echo did not initialize the editor, Wasm and file bridge' }
     if ($editor.ExitCode -ne 0) { throw "Echo failed with $($editor.ExitCode)" }
-    Write-Host "Echo $Version initialized the editor and native file bridge."
+    Write-Host "Echo $Version initialized the editor and opened an ADX from its command line."
 } finally {
     if (!$editor.HasExited) { $editor.Kill($true) }
 }

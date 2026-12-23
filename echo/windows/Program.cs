@@ -1,6 +1,7 @@
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using System.Text.Json;
+using Microsoft.Win32;
 
 internal static class Program
 {
@@ -8,7 +9,36 @@ internal static class Program
     static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new EditorWindow(args.Contains("--smoke")));
+        bool smoke = args.Contains("--smoke");
+        if (!smoke) RegisterAdx();
+        var paths = args.Where(p => Path.GetExtension(p).Equals(".adx", StringComparison.OrdinalIgnoreCase))
+            .Select(p => Path.GetFullPath(p)).ToArray();
+        Application.Run(new EditorWindow(smoke, paths));
+    }
+
+    // Echo ships as a portable executable. Refresh its path on normal launches.
+    // Leave Windows UserChoice and other Open With handlers alone.
+    static void RegisterAdx()
+    {
+        try
+        {
+            const string id = "DolphinDotNet.Echo.ADX";
+            using var classes = Registry.CurrentUser.CreateSubKey(@"Software\Classes");
+            using var type = classes.CreateSubKey(id);
+            type.SetValue("", "CRI ADX audio");
+            using var open = type.CreateSubKey(@"shell\open\command");
+            open.SetValue("", $"\"{Application.ExecutablePath}\" \"%1\"");
+            using var extension = classes.CreateSubKey(".adx");
+            using var handlers = extension.CreateSubKey("OpenWithProgids");
+            handlers.SetValue(id, Array.Empty<byte>(), RegistryValueKind.None);
+            using var current = Registry.ClassesRoot.OpenSubKey(".adx");
+            if (current?.GetValue("") is null)
+                extension.SetValue("", id);
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException or System.Security.SecurityException)
+        {
+            System.Diagnostics.Trace.WriteLine(e);
+        }
     }
 }
 
@@ -23,9 +53,11 @@ internal sealed class EditorWindow : Form
     bool dirty;
     int writing;
 
-    public EditorWindow(bool smoke)
+    readonly string[] startup;
+    public EditorWindow(bool smoke, string[] startup)
     {
         this.smoke = smoke;
+        this.startup = startup;
         Text = "Echo";
         MinimumSize = new Size(960, 660);
         Size = new Size(1440, 960);
@@ -70,7 +102,14 @@ internal sealed class EditorWindow : Form
                         files[url] = Path.Combine(AppContext.BaseDirectory, "web", "index.html");
                         Reply(new { probe = url });
                         break;
-                    case "\"tested\"" when smoke: BeginInvoke(Close); break;
+                    case "\"ready\"" when startup.Length > 0:
+                        SendFiles(startup);
+                        break;
+                    case "\"tested\"" when smoke:
+                        if (startup.Length == 0) BeginInvoke(Close);
+                        else SendFiles(startup);
+                        break;
+                    case "\"opened\"" when smoke: BeginInvoke(Close); break;
                 }
             };
             browser.AddWebResourceRequestedFilter(Input + "*", CoreWebView2WebResourceContext.All);
@@ -123,6 +162,9 @@ internal sealed class EditorWindow : Form
             var root = json.RootElement;
             Include(project, root.GetProperty("source").GetString(),
                 ".wav .dsp .adx .afc .hps .ssm .ast .wsys .aaf .rws .afs .acb .awb .sbh .rit .shd .dtk .awd .atm .dndsound .raw .pcm .pcm8 .pcm16 .adpcm .mp3 .ogg .flac .m4a");
+            if (root.TryGetProperty("sources", out var sources))
+                foreach (var item in sources.EnumerateArray())
+                    Include(project, item.GetProperty("name").GetString(), ".wav .adx");
             if (root.TryGetProperty("input", out var input) && input.TryGetProperty("companion", out var companion))
                 Include(project, companion.GetString(), ".awb .aw .sbb");
         }
@@ -147,11 +189,16 @@ internal sealed class EditorWindow : Form
     {
         using var dialog = new OpenFileDialog { Multiselect = true, Title = "Open an Echo project, bank or audio" };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        SendFiles(dialog.FileNames);
+    }
+
+    void SendFiles(string[] selected)
+    {
         try
         {
             files.Clear();
             var items = new List<object>();
-            foreach (var path in Resolve(dialog.FileNames))
+            foreach (var path in Resolve(selected))
             {
                 if (new FileInfo(path).Length > 256L << 20) throw new InvalidDataException("File exceeds 256 MiB.");
                 string url = Input + Guid.NewGuid().ToString("N");

@@ -5,6 +5,10 @@ export function size(node) {
       const inputs = Number(node.iterations?.variable != null) + Number(!!node.exitIf)
       return [202, 130 + 47 * inputs]
     }
+    case 'input':
+      return [204, 94]
+    case 'set':
+      return [192, 166]
     case 'if':
       return node.rhs ? [202, 223] : [182, 176]
     case 'switch':
@@ -26,6 +30,8 @@ export function outputY(node, index) {
       return size(node)[1] - (index ? 22 : 58)
     case 'switch':
       return 111 + 41 * index
+    case 'set':
+      return 141
     case 'play':
       return 44
   }

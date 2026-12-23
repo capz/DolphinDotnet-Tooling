@@ -3,7 +3,7 @@ import { engine } from './engine.js'
 // One instance per audition. The native VM produces interleaved big-endian
 // PCM16 exactly as it does in the GameCube AESND callback.
 class EchoRenderer extends AudioWorkletProcessor {
-  constructor({ processorOptions: { module, bytes, index, channels, variables } }) {
+  constructor({ processorOptions: { module, bytes, index, channels, variables, kinds } }) {
     super()
     const codec = engine(module)
     codec.open(bytes, index)
@@ -13,15 +13,18 @@ class EchoRenderer extends AudioWorkletProcessor {
     this.data = new DataView(this.wasm.memory.buffer)
     this.frame = 0
     this.serial = 0
-    this.inputs = (values) => {
-      this.variables = values
-      values.forEach((v, i) => this.wasm.set_input(i, typeof v === 'boolean' ? 0 : 1, Number(v)))
+    this.variables = new Float32Array(variables.length)
+    this.changed = new Uint8Array(variables.length)
+    this.status = new Uint32Array(11)
+    const set = (i, value) => {
+      if (!this.wasm.set_input(i, kinds[i], value)) throw Error('Invalid arrangement input')
+      this.variables[i] = value
     }
-    this.inputs(variables)
+    variables.forEach((value, i) => set(i, value))
     this.port.onmessage = (e) => {
       if (e.data === 'exit') this.wasm.info(7)
       else if (e.data === 'stop') this.done = true
-      else this.inputs(e.data)
+      else for (const [i, value] of e.data) set(i, value)
     }
   }
   process(_, outputs) {
@@ -35,12 +38,30 @@ class EchoRenderer extends AudioWorkletProcessor {
     }
     this.frame += frames
     const serial = this.wasm.info(2)
-    if (this.serial !== serial || this.frame % 1024 === 0 || frames < count) {
-      const inputs = this.serial === serial ? null : this.variables
+    if (
+      this.serial !== serial ||
+      this.status[8] !== this.wasm.info(8) ||
+      this.frame % 1024 === 0 ||
+      frames < count
+    ) {
+      const inputs = this.variables
+      const changed = this.changed
+      let notify = this.serial !== serial
+      for (let i = 0; i < inputs.length; i++) {
+        const value = this.wasm.input_value(i)
+        changed[i] = Number(value !== inputs[i])
+        if (changed[i]) notify = true
+        inputs[i] = value
+      }
       this.serial = serial
-      const values = []
-      for (let i = 0; i < 7; i++) values.push(this.wasm.info(i))
-      this.port.postMessage({ values, inputs, frame: this.frame, done: frames < count })
+      for (let i = 0; i < this.status.length; i++) if (i !== 7) this.status[i] = this.wasm.info(i)
+      this.port.postMessage({
+        values: this.status,
+        inputs: notify ? inputs : null,
+        changed: notify ? changed : null,
+        frame: this.frame,
+        done: frames < count,
+      })
     }
     return frames === count
   }

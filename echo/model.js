@@ -1,10 +1,11 @@
+import { accepts, checkMusic, definitions, numeric } from './adaptive.js'
 export function check(value, message) {
   if (!value) throw new Error(message)
   return value
 }
 export const uid = () => crypto.randomUUID()
 export const positions = ['==', '!=', '<', '<=', '>', '>=']
-export const opcodes = ['end', 'play', 'if', 'switch', 'loop', 'endPass']
+export const opcodes = ['end', 'play', 'if', 'switch', 'loop', 'endPass', 'set', 'input']
 export const numberOK = (n) => Number.isFinite(n) && Number.isFinite(Math.fround(n))
 export const countOK = (n) => Number.isInteger(n) && n >= 0 && n <= 16777215
 export const sampleName = (s) => s.name || 'Loop ' + s.id.slice(0, 8)
@@ -17,7 +18,14 @@ export function unique(name, items) {
   while (items.some((x) => x.name === s)) s = base + ' ' + ++i
   return s
 }
-export const play = (sample, x, y, next = null) => ({ type: 'play', sample: sample.id, id: uid(), x, y, next })
+export const play = (sample, x, y, next = null) => ({
+  type: 'play',
+  sample: sample.id,
+  id: uid(),
+  x,
+  y,
+  next,
+})
 export function simpleFlow(name, parts, repeat = null) {
   const end = { id: uid(), type: 'end', x: 0, y: 0 }
   const nodes = parts.map((s, i) => play(s, 32 + i * 210, 202))
@@ -58,7 +66,11 @@ export function imported(source, audio, markers = [], defaultLoop = null) {
   let selected
   for (const m of markers) {
     check(
-      Number.isInteger(m.start) && Number.isInteger(m.end) && m.start >= 0 && m.end <= frames && m.start < m.end,
+      Number.isInteger(m.start) &&
+        Number.isInteger(m.end) &&
+        m.start >= 0 &&
+        m.end <= frames &&
+        m.start < m.end,
       'Invalid marker bounds',
     )
     const region = add(m.name || 'Loop', m.start, m.end, m.kind || 'loop')
@@ -70,7 +82,8 @@ export function imported(source, audio, markers = [], defaultLoop = null) {
     const section =
       samples.find((s) => s.kind === 'loop' && s.start === start && s.end === end) ||
       add('loop', start, end, 'loop')
-    if (selected && selected !== section) audio.warning = 'Kept the embedded loop. The companion default differs.'
+    if (selected && selected !== section)
+      audio.warning = 'Kept the embedded loop. The companion default differs.'
     const intro = start ? [add('intro', 0, start)] : []
     if (end < frames) add('tail', end, frames)
     full.loopId = section.id
@@ -81,6 +94,7 @@ export function imported(source, audio, markers = [], defaultLoop = null) {
 }
 export function outputs(n) {
   switch (n.type) {
+    case 'set':
     case 'play':
       return [['next', 'Next', n.next]]
     case 'loop':
@@ -106,6 +120,7 @@ export function connect(node, key, target) {
 
 // Echo and the SDK compare Switch inputs as single-precision numbers.
 export function switchIndex(cases, value) {
+  if (typeof value === 'string') return cases.findIndex((c) => c.value === value)
   const input = Math.fround(value)
   return cases.findIndex((c) => Math.fround(c.value) === input)
 }
@@ -121,7 +136,9 @@ export function unusedCase(cases, type) {
 // Highlight the current input route, including decisions with a shared Play
 // destination. Stop tracing at an earlier Play if a variable has since changed.
 export function routeTo(flow, target, values) {
-  const inputs = new Map(flow.variables.map((v, i) => [v.id, Math.fround(values[i])]))
+  const inputs = new Map(
+    flow.variables.map((v, i) => [v.id, v.type === 'enum' ? values[i] : Math.fround(values[i])]),
+  )
   const queue = [[flow.start, []]],
     visited = new Set()
   for (const [id, path] of queue) {
@@ -147,26 +164,29 @@ export function validateGraph(a, samples) {
   const ids = new Map(a.nodes.map((n) => [n.id, n]))
   const vars = new Map(a.variables.map((v) => [v.id, v]))
   check(ids.size === a.nodes.length && vars.size === a.variables.length, 'Duplicate node or variable ID')
-  check(ids.has(a.start), 'Mark a start node')
+  check(ids.has(a.start) && ids.get(a.start).type !== 'input', 'Mark a start node')
   check(a.nodes.length <= 512 && a.variables.length <= 128, 'Too many nodes or variables')
-  named(a.variables)
+  definitions(a.variables)
   named(a.nodes.filter((n) => n.type === 'loop'))
-  for (const v of a.variables)
-    check(
-      v.type === 'bool' ? typeof v.default === 'boolean' : v.type === 'number' && numberOK(v.default),
-      'Invalid default for ' + v.name,
-    )
   const usedCounts = new Set()
   for (const n of a.nodes) {
     check(opcodes.includes(n.type), 'Unsupported node')
-    for (const [, label, to] of outputs(n)) check(ids.has(to), 'Connect ' + n.type + ' / ' + label)
+    for (const [, label, to] of outputs(n))
+      check(ids.has(to) && ids.get(to).type !== 'input', 'Connect ' + n.type + ' / ' + label)
     const variable = vars.get(n.input)
+    if (n.type === 'set' || n.type === 'input') {
+      check(variable, 'Select a variable for ' + n.type)
+      if (n.type === 'set') check(accepts(variable, n.value), 'Invalid Set value for ' + variable.name)
+    }
     if (n.type === 'play') check(byId(samples, n.sample), 'Select a bank sample for Play')
     if (n.type === 'loop') {
       const it = n.iterations
       if (it?.variable) {
         const v = vars.get(it.variable)
-        check(v?.type === 'number' && countOK(v.default), 'Select a whole number variable for ' + n.name)
+        check(
+          ['number', 'integer'].includes(v?.type) && countOK(v.default),
+          'Select a whole number variable for ' + n.name,
+        )
         usedCounts.add(v.id)
       } else check(countOK(it) || it?.infinite === true, 'Invalid loop count')
       if (n.exitIf) check(vars.get(n.exitIf)?.type === 'bool', 'Select an exit Boolean')
@@ -177,19 +197,37 @@ export function validateGraph(a, samples) {
       const valid = (x) => (variable.type === 'bool' ? typeof x === 'boolean' : numberOK(x))
       if (n.type === 'if') {
         check(
-          positions.includes(n.op) && (variable.type === 'number' || ['==', '!='].includes(n.op)),
+          variable.type !== 'enum' &&
+            positions.includes(n.op) &&
+            (numeric(variable) || ['==', '!='].includes(n.op)),
           'Invalid comparison',
         )
-        check(n.rhs ? vars.get(n.rhs)?.type === variable.type : valid(n.value), 'Invalid comparison value')
+        check(
+          n.rhs
+            ? vars.get(n.rhs)?.type === variable.type
+            : valid(n.value) &&
+                (variable.type !== 'integer' || (Number.isInteger(n.value) && Math.abs(n.value) <= 16777215)),
+          'Invalid comparison value',
+        )
       } else {
         check(
-          n.cases.length <= 128 &&
-            n.cases.every((c) => valid(c.value)) &&
-            new Set(n.cases.map((c) => Math.fround(c.value))).size === n.cases.length,
+          variable.type !== 'float' &&
+            n.cases.length <= 128 &&
+            n.cases.every((c) => accepts(variable, c.value)) &&
+            new Set(n.cases.map((c) => (variable.type === 'enum' ? c.value : Math.fround(c.value)))).size ===
+              n.cases.length,
           'Invalid or duplicate Switch cases',
         )
       }
     }
+  }
+  for (const n of a.nodes) {
+    if (n.type === 'set' && usedCounts.has(n.input)) check(countOK(n.value), 'Set needs a valid loop count')
+    if (n.type === 'switch' && usedCounts.has(n.input) && vars.get(n.input).type === 'integer')
+      check(
+        n.cases.every((c) => countOK(c.value)),
+        'A loop counter needs nonnegative cases',
+      )
   }
   // Return blocks represent structured back edges. Other cycles must go
   // through Play. Track the loop stack at every join, including nested loops.
@@ -225,7 +263,8 @@ export function validateGraph(a, samples) {
   }
   walk(a.start, [])
   for (const n of a.nodes) silentCycle(n.id)
-  return { usedCounts, unreachable: a.nodes.filter((n) => !seen.has(n.id)) }
+  checkMusic(a, samples)
+  return { usedCounts, unreachable: a.nodes.filter((n) => n.type !== 'input' && !seen.has(n.id)) }
 }
 function named(items) {
   const names = new Set()
@@ -248,9 +287,19 @@ export function checkDraft(p) {
     new Set(items.map((x) => x.id)).size === items.length
   const name = (x) => typeof x.name === 'string'
   check(
-    p?.version === 1 && typeof p.source === 'string' && list(p.samples, 4096) && list(p.arrangements, 128),
+    [1, 2].includes(p?.version) &&
+      typeof p.source === 'string' &&
+      list(p.samples, 4096) &&
+      list(p.arrangements, 128),
     'Invalid Echo project',
   )
+  if (p.sources != null)
+    check(
+      Array.isArray(p.sources) &&
+        p.sources.length <= 32 &&
+        p.sources.every((s) => typeof s?.name === 'string' && typeof s.sha256 === 'string'),
+      'Invalid source list',
+    )
   for (const s of p.samples)
     check(
       name(s) &&
@@ -263,24 +312,36 @@ export function checkDraft(p) {
       'Invalid sample',
     )
   for (const a of p.arrangements) {
-    check(
-      name(a) &&
-        list(a.nodes, 512) &&
-        list(a.variables, 128) &&
-        a.variables.every(
-          (v) =>
-            name(v) &&
-            (v.type === 'bool' ? typeof v.default === 'boolean' : v.type === 'number' && numberOK(v.default)),
-        ),
-      'Invalid arrangement',
-    )
+    check(name(a) && list(a.nodes, 512) && list(a.variables, 128), 'Invalid arrangement')
+    definitions(a.variables)
+    if (a.grid != null)
+      check(
+        ['bpm', 'beats', 'origin'].every((key) => Number.isFinite(a.grid[key])),
+        'Invalid tempo grid',
+      )
     for (const n of a.nodes) {
+      if (n.music)
+        check(
+          n.type === 'play' &&
+            Array.isArray(n.music.cues) &&
+            n.music.cues.length <= 128 &&
+            n.music.cues.every(
+              (c) => typeof c?.name === 'string' && typeof c.id === 'string' && Number.isFinite(c.frame),
+            ) &&
+            ['entry', 'loopStart', 'fade'].every((key) => Number.isFinite(n.music[key])) &&
+            (n.music.loopEnd == null || Number.isFinite(n.music.loopEnd)) &&
+            typeof n.music.timing === 'string' &&
+            (n.music.group == null || typeof n.music.group === 'string'),
+          'Invalid adaptive Play settings',
+        )
       check(opcodes.includes(n.type) && Number.isFinite(n.x) && Number.isFinite(n.y), 'Invalid graph node')
       if (n.type === 'switch')
         check(
           Array.isArray(n.cases) &&
             n.cases.length <= 128 &&
-            n.cases.every((c) => typeof c?.value === 'boolean' || numberOK(c?.value)),
+            n.cases.every(
+              (c) => typeof c?.value === 'boolean' || typeof c?.value === 'string' || numberOK(c?.value),
+            ),
           'Invalid cases',
         )
       if (n.type === 'loop')
@@ -297,7 +358,7 @@ export function checkDraft(p) {
 export function validate(p) {
   checkDraft(p)
   check(
-    p.version === 1 &&
+    [1, 2].includes(p.version) &&
       Number.isInteger(p.frames) &&
       p.frames > 0 &&
       Number.isInteger(p.sampleRate) &&

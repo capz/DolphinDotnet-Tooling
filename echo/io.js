@@ -1,4 +1,14 @@
-import { check, checkDraft, imported, markersFromJSON, validate, sampleName, cleanName } from './model.js'
+import {
+  uid,
+  unique,
+  check,
+  checkDraft,
+  imported,
+  markersFromJSON,
+  validate,
+  sampleName,
+  cleanName,
+} from './model.js'
 import { formats, engine } from './engine.js'
 import {
   decodeText,
@@ -57,6 +67,65 @@ export async function hash(bytes) {
   const h = await crypto.subtle.digest('SHA-256', bytes)
   return Array.from(new Uint8Array(h), (v) => v.toString(16).padStart(2, '0')).join('')
 }
+// A bank has one rate/layout and one payload. Keep the original file
+// identities in the project and map every appended sample onto that timeline.
+async function appendAudio(base, file, expected) {
+  check(
+    file && /\.(adx|wav)$/i.test(file.name),
+    'Include the additional ADX or WAV source ' + (expected?.name || ''),
+  )
+  const { audio, project } = await openFiles([file])
+  check(!expected || expected.sha256 === project.sourceSha256, 'Source file changed: ' + file.name)
+  const part = convert(audio, base.rate, base.channels)
+  const frames = base.frames + part.frames
+  check(frames * base.channels * 2 <= 256 * 1024 * 1024, 'Combined audio exceeds 256 MiB')
+  const pcm = new Int16Array(frames * base.channels)
+  pcm.set(base.pcm)
+  pcm.set(part.pcm, base.pcm.length)
+  const loop = audio.loop && {
+    start: base.frames + Math.round((audio.loop.start * base.rate) / audio.rate),
+    end: base.frames + Math.round((audio.loop.end * base.rate) / audio.rate),
+  }
+  return {
+    audio: { rate: base.rate, channels: base.channels, frames, pcm },
+    loop,
+    source: { name: file.name, sha256: project.sourceSha256 },
+  }
+}
+
+export async function addSource(doc, file) {
+  const project = structuredClone(doc.project)
+  const sources = (project.sources ??= [])
+  check(
+    ![project.source, ...sources.map((s) => s.name)].some((n) => n.toLowerCase() === file.name.toLowerCase()),
+    'Use a distinct source filename',
+  )
+  check(sources.length < 32, 'An Echo project can add up to 32 sources')
+  const { audio, loop, source } = await appendAudio(doc.audio, file)
+  sources.push(source)
+  const sample = {
+    id: uid(),
+    name: unique(cleanName(file.name), project.samples),
+    kind: 'range',
+    start: project.frames,
+    end: audio.frames,
+  }
+  project.samples.push(sample)
+  if (loop) {
+    sample.loopId = uid()
+    project.samples.push({
+      id: sample.loopId,
+      kind: 'loop',
+      name: unique(sample.name + ' loop', project.samples),
+      ...loop,
+    })
+  }
+  project.frames = audio.frames
+  project.version = 2
+  checkDraft(project)
+  return { audio, project }
+}
+
 export async function openFiles(files, options = {}) {
   const codec = await moduleReady,
     create = () => engine(codec)
@@ -96,8 +165,9 @@ export async function openFiles(files, options = {}) {
   if (settings.companionSha256)
     check(body && (await hash(body)) === settings.companionSha256, 'Companion file missing or changed')
   let audio, project
-  if (sig === 'DNB1') ({ audio, project } = readBank(bytes, create(), name))
-  else if (['AFS', 'AFS2', '@UTF'].includes(sig)) ({ audio, project } = importArchive(name, bytes, body, create))
+  if (sig === 'DNB1' || sig === 'DNB2') ({ audio, project } = readBank(bytes, create(), name))
+  else if (['AFS', 'AFS2', '@UTF'].includes(sig))
+    ({ audio, project } = importArchive(name, bytes, body, create))
   else if (sig === 'ATM1' || sig === 'ATM2') audio = readAtm(bytes)
   else if (settings.raw) {
     const { raw, rate, channels, frames } = settings
@@ -127,6 +197,8 @@ export async function openFiles(files, options = {}) {
     if (!audio) audio = await browserAudio(bytes)
   }
   if (saved) {
+    for (const source of saved.sources || [])
+      audio = (await appendAudio(audio, find(source.name), source)).audio
     check(
       saved.frames === audio.frames && saved.sampleRate === audio.rate,
       'Project duration or sample rate differs from source',
@@ -159,7 +231,10 @@ export async function openFiles(files, options = {}) {
   }
   if (!saved) validate(project)
   project.sourceSha256 = sha
-  project.input = { ...settings, ...(body ? { companion: pair.name, companionSha256: await hash(body) } : {}) }
+  project.input = {
+    ...settings,
+    ...(body ? { companion: pair.name, companionSha256: await hash(body) } : {}),
+  }
   return { project, audio }
 }
 export const exportTypes = {
@@ -192,6 +267,25 @@ export function exportFile(project, source, options) {
     ...project,
     sampleRate: rate,
     frames: audio.frames,
+    arrangements: project.arrangements.map((a) => ({
+      ...a,
+      grid: a.grid && { ...a.grid, origin: scale(a.grid.origin) },
+      nodes: a.nodes.map((n) => {
+        if (!n.music) return n
+        const m = n.music
+        return {
+          ...n,
+          music: {
+            ...m,
+            entry: scale(m.entry),
+            loopStart: scale(m.loopStart),
+            loopEnd: m.loopEnd == null ? undefined : scale(m.loopEnd),
+            fade: m.fade ? Math.max(1, scale(m.fade)) : 0,
+            cues: m.cues.map((c) => ({ ...c, frame: scale(c.frame) })),
+          },
+        }
+      }),
+    })),
     samples: project.samples.map((s) => ({ ...s, start: scale(s.start), end: scale(s.end) })),
   }
   const loop = p.samples.find((s) => s.id === marker && s.kind === 'loop')

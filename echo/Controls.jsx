@@ -18,7 +18,8 @@ export function Field({ value, onChange, label, type = 'text', ...props }) {
   }, [value])
   function commit() {
     const v = type === 'number' ? Number(draft) : draft.trim()
-    if (String(v) !== String(value) && draft !== '' && (!(type === 'number') || Number.isFinite(v))) onChange(v)
+    if (String(v) !== String(value) && draft !== '' && (!(type === 'number') || Number.isFinite(v)))
+      onChange(v)
     else if (draft === '' && props.placeholder === 'Optional') onChange('')
     set(String(value ?? ''))
   }
@@ -110,9 +111,9 @@ export function LiveToggle({ name, value, onChange }) {
   )
 }
 
-export function LiveNumber({ name, value, onChange, count }) {
+export function LiveNumber({ name, value, onChange, count, validate = numberOK }) {
   const [draft, setDraft] = useState(null)
-  const valid = count ? countOK : numberOK
+  const valid = (v) => validate(v) && (!count || countOK(v))
   const text = draft ?? String(value)
   const accept = (s) => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s) && valid(Number(s))
   const timer = useRef()

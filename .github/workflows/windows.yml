@@ -37,7 +37,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: capz/DolphinDotNet
-          ref: 4ec74f4c91898f09a707fc16c9d058663e9618ba
+          ref: 09816665832d36e291bb4f4cdfe588705b498b63
           path: release/sdk
           persist-credentials: false
           sparse-checkout: |

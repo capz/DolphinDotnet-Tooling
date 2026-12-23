@@ -1,3 +1,4 @@
+import { inputKind, operand } from './adaptive.js'
 import rendererUrl from './render.js?worker&url'
 import { compileBank, ordered } from './bank.js'
 import { moduleReady } from './io.js'
@@ -29,12 +30,24 @@ export class Preview {
     this.node?.port?.postMessage('stop')
     this.node?.disconnect()
     this.ctx?.close().catch(() => {})
-    this.ctx = this.node = this.pendingInputs = null
+    this.ctx = this.node = this.pendingInputs = this.flow = null
     this.report(null)
   }
+  encode(values) {
+    return values.map((value, i) => operand(this.flow.variables[i], value))
+  }
   inputs(values) {
-    this.pendingInputs = values
-    this.node?.port?.postMessage(values)
+    if (!this.flow) return
+    const inputs = this.encode(values)
+    // Send only edits. A Set on the audio thread may have changed another
+    // input while its status message is still travelling to the inspector.
+    if (this.node) {
+      const changes = []
+      for (let i = 0; i < inputs.length; i++)
+        if (inputs[i] !== this.pendingInputs[i]) changes.push([i, inputs[i]])
+      if (changes.length) this.node.port.postMessage(changes)
+    }
+    this.pendingInputs = inputs
   }
   volume(value) {
     if (this.gain) this.gain.gain.value = value
@@ -61,6 +74,8 @@ export class Preview {
       gain.connect(ctx.destination)
       if (config.flow) {
         const { flow, p, values } = config
+        this.flow = flow
+        this.pendingInputs = this.encode(values)
         const bank = { ...p, arrangements: [flow] }
         const bytes = compileBank(bank, audio, 'PCM16', true)
         await registerRenderer(ctx)
@@ -71,21 +86,47 @@ export class Preview {
           numberOfInputs: 0,
           numberOfOutputs: 1,
           outputChannelCount: [audio.channels],
-          processorOptions: { module, bytes, channels: audio.channels, index: 0, variables: values },
+          processorOptions: {
+            module,
+            bytes,
+            channels: audio.channels,
+            index: 0,
+            variables: this.pendingInputs,
+            kinds: flow.variables.map(inputKind),
+          },
         }))
-        // Changes made during compilation must be visible to the first decision.
-        if (this.pendingInputs) node.port.postMessage(this.pendingInputs)
         const samples = ordered(p),
           history = []
         let prior = 0,
           route = []
-        node.port.onmessage = ({ data: { values: v, inputs, frame, done } }) => {
+        let error = 0
+        node.port.onmessage = ({ data: { values: v, inputs, frame, done, changed } }) => {
           if (stopped()) return
-          if (done) {
-            finish()
-            return
+          if (v[10] && !error) {
+            error = v[10]
+            this.fail(
+              new Error(
+                error === 1 ? 'Check arrangement routing and decision limits' : 'Audio decoder failed',
+              ),
+            )
           }
           const s = samples[v[0] - 1]
+          const current = flow.nodes[v[3]]
+          const pending = flow.nodes[v[8] - 1]
+          if (inputs) {
+            const changes = {}
+            inputs = Array.from(inputs, (x, i) => {
+              const def = flow.variables[i]
+              const value = def.type === 'bool' ? !!x : def.type === 'enum' ? def.options[x].id : x
+              if (changed[i]) {
+                changes[def.id] = value
+                this.pendingInputs[i] = x
+              }
+              return value
+            })
+            if (Object.keys(changes).length) config.onSet(changes)
+          }
+          if (done) return finish()
           if (v[2] !== prior) {
             history.push(s)
             if (history.length > 6) history.shift()
@@ -93,8 +134,15 @@ export class Preview {
             route = routeTo(flow, flow.nodes[v[3]]?.id, inputs)
           }
           this.report({
+            paused: ctx.state === 'suspended',
             route,
             flow: flow.id,
+            pending: pending && {
+              node: pending.id,
+              sample: bank.samples.find((x) => x.id === pending.sample),
+              timing: current?.music?.timing,
+              seconds: v[9] / audio.rate,
+            },
             node: flow.nodes[v[3]]?.id,
             loop: flow.nodes[v[4]]?.id,
             completed: v[5],

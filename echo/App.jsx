@@ -14,7 +14,6 @@ import {
   Play,
   Stop,
   Repeat,
-  Plus,
   ArrowLineRight,
   SpeakerHigh,
   X,
@@ -26,7 +25,18 @@ import { uid, byId, connect, outputs, cleanName, unique, validateGraph, countOK 
 import { Button, Field, Pick, time } from './Controls.jsx'
 import { Samples, ExportOptions } from './Samples.jsx'
 import { Arrangement } from './Arrangement.jsx'
-import { host, moduleReady, openFiles, settingsFor, exportTypes, exportFile, saveFile, sidecar } from './io.js'
+import { accepts } from './adaptive.js'
+import {
+  addSource,
+  host,
+  moduleReady,
+  openFiles,
+  settingsFor,
+  exportTypes,
+  exportFile,
+  saveFile,
+  sidecar,
+} from './io.js'
 import { Preview, registerRenderer } from './preview.js'
 
 function App() {
@@ -78,7 +88,7 @@ function App() {
     for (const v of flow?.variables || []) {
       const override = Object.hasOwn(live, v.id) ? live[v.id] : undefined
       // A number can become a loop count after it was edited in another block.
-      const valid = !countIds.has(v.id) || countOK(override)
+      const valid = accepts(v, override) && (!countIds.has(v.id) || countOK(override))
       inputs.set(v.id, valid ? (override ?? v.default) : v.default)
     }
     return inputs
@@ -90,7 +100,10 @@ function App() {
   const chooseN = (node) => setSelection((old) => ({ ...old, node }))
   const stop = () => transport.stop()
   const changeTab = (t) => {
-    if (tab !== t) stop()
+    if (tab !== t) {
+      stop()
+      updateLive({})
+    }
     setTab(t)
     setMenu('')
   }
@@ -105,25 +118,56 @@ function App() {
     if (!layout) stop()
     const project = structuredClone(p)
     recipe(project)
+    if (
+      project.arrangements.some(
+        (a) =>
+          a.grid ||
+          a.nodes.some((n) => n.music || ['set', 'input'].includes(n.type)) ||
+          a.variables.some((v) => !['bool', 'number'].includes(v.type)),
+      )
+    )
+      project.version = 2
     const h = history.current
-    h.undo.push(p)
+    h.undo.push(documentState)
     if (h.undo.length > 80) h.undo.shift()
     h.redo = []
     mark(true)
     setDocument({ ...documentState, project })
   }
   function editFlow(recipe, layout = false) {
-    edit((q) => recipe(byId(q.arrangements, flow.id)), layout)
+    edit((q) => {
+      const current = byId(q.arrangements, flow.id)
+      recipe(current)
+      if (current.variables.length !== flow.variables.length) q.version = 2
+    }, layout)
   }
   function undo(reverse = false) {
     const { undo, redo } = history.current,
-      project = (reverse ? redo : undo).pop()
-    if (!project) return
+      prior = (reverse ? redo : undo).pop()
+    if (!prior) return
     stop()
-    ;(reverse ? undo : redo).push(p)
+    ;(reverse ? undo : redo).push(documentState)
     mark(true)
     updateLive({})
-    setDocument({ ...documentState, project })
+    setDocument(prior)
+  }
+  async function append(file) {
+    if (!file) return
+    stop()
+    setBusy(true)
+    try {
+      const result = await addSource(documentState, file)
+      const h = history.current
+      h.undo.push(documentState)
+      if (h.undo.length > 80) h.undo.shift()
+      h.redo = []
+      mark(true)
+      setDocument(result)
+    } catch (e) {
+      toast(e)
+    } finally {
+      setBusy(false)
+    }
   }
   async function load(files, settings) {
     if (!files.length) return
@@ -153,9 +197,15 @@ function App() {
             ? current.rate
             : audio.rate,
         layout: ['Mono', 'Stereo'].includes(current?.layout) ? current.layout : 'Source',
-        codec: ['ADX', 'PCM16'].includes(current?.codec) ? current.codec : audio.originalAdx ? 'ADX' : 'PCM16',
+        codec: ['ADX', 'PCM16'].includes(current?.codec)
+          ? current.codec
+          : audio.originalAdx
+            ? 'ADX'
+            : 'PCM16',
         marker:
-          current?.marker === '' || byId(project.samples, current?.marker) ? current.marker : marker?.id || '',
+          current?.marker === '' || byId(project.samples, current?.marker)
+            ? current.marker
+            : marker?.id || '',
       })
       setSelection({
         sample: marker?.id || project.samples[0]?.id,
@@ -164,6 +214,7 @@ function App() {
       })
       views.current = { graphs: new Map(), key: uid() }
       setDocument(result)
+      host?.postMessage('opened')
       setTab(0)
       updateLive({})
       history.current = { undo: [], redo: [] }
@@ -192,7 +243,8 @@ function App() {
       if (e.data.probe) {
         const ctx = new OfflineAudioContext(1, 128, 32000)
         await registerRenderer(ctx)
-        if ((await (await fetch(e.data.probe)).text()).includes('<title>Echo</title>')) host.postMessage('tested')
+        if ((await (await fetch(e.data.probe)).text()).includes('<title>Echo</title>'))
+          host.postMessage('tested')
         return
       }
       if (e.data.files)
@@ -269,7 +321,7 @@ function App() {
       g.nodes = g.nodes.filter((v) => v.id !== n.id)
       for (const other of g.nodes)
         for (const [key, , to] of outputs(other)) if (to === n.id) connect(other, key, null)
-      if (g.start === n.id) g.start = g.nodes[0]?.id
+      if (g.start === n.id) g.start = g.nodes.find((x) => x.type !== 'input')?.id
     })
     chooseN(null)
   }
@@ -280,22 +332,37 @@ function App() {
     chooseN(null)
   }
   function create() {
-    const a = { id: uid(), name: unique('Arrangement', p.arrangements), variables: [], nodes: [], start: null }
+    const a = {
+      id: uid(),
+      name: unique('Arrangement', p.arrangements),
+      variables: [],
+      nodes: [],
+      start: null,
+    }
     edit((q) => q.arrangements.push(a))
     openNode(a, null)
   }
   function audition(item, seam = false) {
-    if (item) transport.play(audio, { start: item.start, end: item.end, seam, repeat: !seam && repeat, volume })
+    if (item)
+      transport.play(audio, { start: item.start, end: item.end, seam, repeat: !seam && repeat, volume })
   }
   function toggle() {
     if (!audio) return
     if (transport.ctx) return transport.toggle()
     if (tab) {
       if (!flow) return toast('Create an arrangement first')
-      transport.play(audio, { p, flow, values: [...values.values()], volume })
+      transport.play(audio, {
+        p,
+        flow,
+        values: [...values.values()],
+        volume,
+        onSet: (changes) => updateLive((prev) => ({ ...prev, ...changes })),
+      })
     } else {
       const r = range.current
-      audition(r ? { start: r[0], end: r[1] > r[0] ? r[1] : audio.frames } : s || { start: 0, end: audio.frames })
+      audition(
+        r ? { start: r[0], end: r[1] > r[0] ? r[1] : audio.frames } : s || { start: 0, end: audio.frames },
+      )
     }
   }
   const copy = async (code) => {
@@ -325,6 +392,8 @@ function App() {
     removeNode,
     copy,
     openNode,
+    create,
+    append,
     add,
     range,
     options,
@@ -334,7 +403,12 @@ function App() {
     audition,
     countIds,
     values,
-    setLive: (id, value) => updateLive((prev) => ({ ...prev, [id]: value })),
+    setLive: (id, value) => {
+      const v = byId(flow.variables, id)
+      if (!v || !accepts(v, value) || (countIds.has(id) && !countOK(value)))
+        return toast('Check the input type and range')
+      updateLive((prev) => ({ ...prev, [id]: value }))
+    },
     resetLive: () => updateLive({}),
     views: views.current,
   }
@@ -461,19 +535,6 @@ function App() {
           Arrangement
         </button>
         <span className="divider" />
-        {!!tab && p && (
-          <>
-            <Pick
-              label="Arrangement"
-              options={p.arrangements.map((a) => [a.id, a.name])}
-              value={flow?.id}
-              onChange={(id) => openNode(byId(p.arrangements, id), null)}
-            />
-            <Button tip="New arrangement" onClick={create}>
-              <Plus />
-            </Button>
-          </>
-        )}
         <div className="grow" />
         <Button
           tip="Restart"
@@ -488,11 +549,22 @@ function App() {
         <Button tip="Play / pause (Space)" className="accent" disabled={!p} onClick={toggle}>
           {preview && !preview.paused ? <Pause weight="fill" /> : <Play weight="fill" />}
         </Button>
-        <Button tip="Stop" onClick={stop} disabled={!p}>
+        <Button
+          tip="Stop"
+          onClick={() => {
+            stop()
+            updateLive({})
+          }}
+          disabled={!p}
+        >
           <Stop weight="fill" />
         </Button>
         {!tab && (
-          <Button tip="Repeat selection" className={repeat ? 'chosen' : ''} onClick={() => setRepeat(!repeat)}>
+          <Button
+            tip="Repeat selection"
+            className={repeat ? 'chosen' : ''}
+            onClick={() => setRepeat(!repeat)}
+          >
             <Repeat />
           </Button>
         )}
@@ -608,17 +680,17 @@ function App() {
               </section>
             ) : (
               <section>
-                <h3>Samples</h3>Drag to select. R adds a range and L adds a loop. Drag a handle to move it. Scroll
-                to zoom, Alt-drag to pan. Double-click a Play node to audition.
+                <h3>Samples</h3>Drag to select. R adds a range and L adds a loop. Drag a handle to move it.
+                Scroll to zoom, Alt-drag to pan. Double-click a Play node to audition.
                 <h3>Arrangement</h3>Drag an output to a block or empty space. Click the canvas to rename the
-                arrangement. Adjust variables in Loop, If and Switch blocks during playback. Choose a Switch row
-                to set its input. Mint follows the playing route. Reset live values restores the inspector’s saved
-                defaults.
+                arrangement. Drag a variable onto the canvas and wire its blue square to any number of
+                compatible inputs. Set variable writes a value and follows Next immediately. Mint follows the
+                playing route. Reset live values restores saved defaults.
                 <h3>Files</h3>Ctrl+O opens audio. Select paired files together. Ctrl+S saves an .echoproj
                 alongside its source. Ctrl+E exports a standalone bank.
                 <small>
-                  WAV · DSP · ADX · AFC · HPS · SSM · AST · WSYS / AAF + AW · RWS · AFS · ACB / AWB (ADX cues) ·
-                  RE4 + SBB · DTK · AWD · ATM · raw PCM · stereo ADPCM · browser audio
+                  WAV · DSP · ADX · AFC · HPS · SSM · AST · WSYS / AAF + AW · RWS · AFS · ACB / AWB (ADX cues)
+                  · RE4 + SBB · DTK · AWD · ATM · raw PCM · stereo ADPCM · browser audio
                 </small>
               </section>
             )}

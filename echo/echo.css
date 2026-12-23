@@ -13,7 +13,7 @@
   --dark: #191920;
   --pad: clamp(14px, 1.42vw, 24px);
   font:
-    450 clamp(13px, 1vw, 16px)/1.4 'Inter Variable',
+    450 clamp(13px, 1vw, 16px) / 1.4 'Inter Variable',
     sans-serif;
   letter-spacing: -0.012em;
 }
@@ -716,7 +716,7 @@ tbody tr:hover {
   display: grid;
   min-width: 0;
   min-height: 0;
-  grid-template-rows: minmax(0, 1fr) 51px 90px 64px;
+  grid-template-rows: minmax(0, 1fr) 148px 64px;
 }
 .graph {
   position: relative;
@@ -1071,7 +1071,7 @@ tbody tr:hover {
     grid-template-rows: 44px 43px minmax(0, 1fr) 32px;
   }
   .arr {
-    grid-template-rows: minmax(0, 1fr) 36px 73px 42px;
+    grid-template-rows: minmax(0, 1fr) 114px 42px;
   }
   .card {
     padding: 4px 8px;
@@ -1137,5 +1137,204 @@ tbody tr:hover {
   }
   footer span {
     padding-left: 12px;
+  }
+}
+.trays {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-height: 0;
+}
+.trays > div {
+  display: grid;
+  grid-template-rows: 46px minmax(0, 1fr);
+  min-height: 0;
+}
+.variable-tray {
+  border-left: 1px solid var(--line);
+}
+.trays .traytitle button {
+  color: var(--pale);
+  margin-left: auto;
+}
+.variable-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(203px, 1fr));
+  grid-auto-rows: 37px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  gap: 7px;
+  padding: 5px var(--pad) 10px;
+}
+.variable-item {
+  background: #292933;
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  font-size: 0.9em;
+  gap: 0;
+}
+.variable-item.selected,
+.node.queued {
+  background: #413557;
+  border-color: var(--accent);
+}
+.variable-item > .grow {
+  cursor: grab;
+  justify-content: flex-start;
+}
+.variable-item button {
+  padding: 0.3em;
+  gap: 0.38em;
+}
+.variable-item strong {
+  font-weight: 530;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  min-width: 0;
+}
+.variable-item small {
+  margin-left: auto;
+}
+.variable-item button:last-child {
+  color: var(--muted);
+}
+.variable-item button:last-child:hover,
+[role='alert'] {
+  color: #ffa6a6;
+}
+.floating {
+  justify-content: flex-start;
+}
+.floating > select {
+  max-width: 17%;
+}
+.floating .zoom {
+  margin-left: auto;
+}
+.wires .data-wire {
+  stroke: #8bcfff;
+  stroke-width: 2.3;
+}
+.node .data-port {
+  left: -7px;
+  border-radius: 3px;
+  border: 2px solid #8bcfff;
+  z-index: 1;
+}
+.data-port.bound,
+.data-port:hover {
+  background: #8bcfff;
+}
+.data-port:after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.node .outlet {
+  left: auto;
+  right: -7px;
+  cursor: crosshair;
+}
+.node .outlet:hover {
+  background: white;
+}
+.node.set .inlet,
+.node.switch .inlet,
+.node.if .inlet,
+.node.loop .inlet {
+  top: 14px;
+}
+.set-body {
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  color: #8bcfff;
+}
+.set-body span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.enum-inline {
+  min-width: 0;
+  max-width: 55%;
+}
+.enum-inline select {
+  font-size: 0.9em;
+  padding: 5px;
+}
+.radio-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.radio-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.radio-options input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.trace span.pending {
+  max-width: 50%;
+}
+aside summary {
+  color: var(--pale);
+  cursor: pointer;
+}
+aside details > *:not(summary) {
+  margin-top: 12px;
+}
+aside details small {
+  display: block;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+aside .row input[type='number'] {
+  max-width: 46%;
+}
+aside .music-details .row input {
+  flex: 1;
+}
+@media (max-width: 1180px) {
+  .floating {
+    gap: 4px;
+  }
+  .floating .reset-live {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .trays h3 {
+    font-size: 14px;
+  }
+  .trays .traytitle button {
+    padding: 3px;
+  }
+}
+@media (max-height: 780px) {
+  .trays > div {
+    grid-template-rows: 35px minmax(0, 1fr);
+  }
+  .variable-list {
+    grid-auto-rows: 32px;
+    gap: 5px;
+    padding-block: 3px 6px;
+  }
+}
+.wires .return-wire {
+  stroke: #707085;
+  stroke-dasharray: 6 5;
+  stroke-width: 1.65;
+}
+.radio-options input[type='radio'] {
+  padding: 0;
+  min-height: 16px;
+}
+@media (max-width: 1180px) {
+  .floating > select {
+    max-width: 135px;
   }
 }
