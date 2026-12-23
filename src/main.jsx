@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client'
 import {ArrowArcLeft,ArrowArcRight,CaretDown,Circle,DownloadSimple,File,FloppyDisk,FolderOpen,LinkSimple,LinkSimpleBreak,MouseSimple,X,Cube} from '@phosphor-icons/react'
 import '@fontsource-variable/inter/index.css'
 import './style.css'
+import {DolphinWordmark} from './DolphinWordmark.jsx'
 import {demoAsset,readAsset,exportFiles,outputNames,exportGlb,saveBlob,bridge} from './assets'
 import {Viewport,Filmstrip} from './Viewport'
 import {Editor,Dropdown,Switch} from './Editor'
@@ -219,7 +220,7 @@ function App(){
   const state={asset,rev,views}
   return <main onDragOver={e=>{e.preventDefault();if(e.dataTransfer.types.includes('Files'))Drag(true)}} onDragLeave={e=>{if(!e.relatedTarget)Drag(false)}} onDrop={e=>{e.preventDefault();Drag(false);if(!busy&&e.dataTransfer.files.length)load([...e.dataTransfer.files])}} onPointerDown={()=>Menu('')}>
     <input hidden ref={file} type="file" multiple accept=".glb,.fbx,.tdproj,.png,.jpg,.jpeg,.webp,.bmp,.tga" onChange={openSelected}/>
-    <header>
+    <header className="wordmark-header">
       <input hidden ref={projectFile} type="file" accept=".tdproj" onChange={openSelected}/>
       <div className="brand"><Cube weight="fill"/>TexelDolphin</div>
       <nav onPointerDown={e=>e.stopPropagation()}>
@@ -236,6 +237,7 @@ function App(){
         <button className="save-project" onClick={saveProgress} disabled={!asset||!!busy} title="Save project (Ctrl+Shift+S)"><FloppyDisk/>Save project</button>
         {tab!==3&&<button className="export-shortcut" onClick={()=>Tab(3)}><DownloadSimple/>Export</button>}
       </div>
+      <DolphinWordmark/>
     </header>
     <div className="tabs">{tabs.map((t,i)=><button key={i} className={tab===i?'current':''} onClick={()=>{Tab(i);Distance(2)}}>{t}</button>)}</div>
     {asset?<div className={'workspace'+(tab===4?' animation-workspace':tab===5?' eyes-workspace':tab===6?' tint-workspace':'')}>
