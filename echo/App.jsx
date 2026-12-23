@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Waveform,
@@ -21,7 +21,7 @@ import {
 } from '@phosphor-icons/react'
 import '@fontsource-variable/inter'
 import './echo.css'
-import { uid, byId, connect, outputs, cleanName, unique, validateGraph } from './model.js'
+import { uid, byId, connect, outputs, cleanName, unique, validateGraph, countOK } from './model.js'
 import { Button, Field, Pick, time } from './Controls.jsx'
 import { Samples, ExportOptions } from './Samples.jsx'
 import { Arrangement } from './Arrangement.jsx'
@@ -68,13 +68,25 @@ function App() {
   const s = p && byId(p.samples, selection.sample)
   const flow = p && (byId(p.arrangements, selection.flow) || p.arrangements[0])
   const n = flow && byId(flow.nodes, selection.node)
-  const values = (flow?.variables || []).map((v) => live[v.id] ?? v.default)
+  const countIds = useMemo(
+    () => new Set(flow?.nodes.map((node) => node.iterations?.variable).filter(Boolean)),
+    [flow],
+  )
+  const values = useMemo(() => {
+    const inputs = new Map()
+    for (const v of flow?.variables || []) {
+      const override = Object.hasOwn(live, v.id) ? live[v.id] : undefined
+      // A number can become a loop count after it was edited in another block.
+      const valid = !countIds.has(v.id) || countOK(override)
+      inputs.set(v.id, valid ? (override ?? v.default) : v.default)
+    }
+    return inputs
+  }, [flow, live, countIds])
+  useLayoutEffect(() => {
+    if (tab && flow && transport.ctx) transport.inputs([...values.values()])
+  }, [tab, flow, values, transport])
   const chooseS = (sample) => setSelection((old) => ({ ...old, sample }))
   const chooseN = (node) => setSelection((old) => ({ ...old, node }))
-  const setLive = (inputs) => {
-    updateLive(inputs)
-    if (tab && flow && transport.ctx) transport.inputs(flow.variables.map((v) => inputs[v.id] ?? v.default))
-  }
   const stop = () => transport.stop()
   const changeTab = (t) => {
     if (tab !== t) stop()
@@ -279,7 +291,7 @@ function App() {
     if (transport.ctx) return transport.toggle()
     if (tab) {
       if (!flow) return toast('Create an arrangement first')
-      transport.play(audio, { p, flow, values, volume })
+      transport.play(audio, { p, flow, values: [...values.values()], volume })
     } else {
       const r = range.current
       audition(r ? { start: r[0], end: r[1] > r[0] ? r[1] : audio.frames } : s || { start: 0, end: audio.frames })
@@ -319,9 +331,10 @@ function App() {
     markers,
     changeTab,
     audition,
-    live,
+    countIds,
     values,
-    setLive,
+    setLive: (id, value) => updateLive((prev) => ({ ...prev, [id]: value })),
+    resetLive: () => updateLive({}),
     views: views.current,
   }
   useEffect(() => {
@@ -596,7 +609,9 @@ function App() {
                 <h3>Samples</h3>Drag to select. R adds a range and L adds a loop. Drag a handle to move it. Scroll
                 to zoom, Alt-drag to pan. Double-click a Play node to audition.
                 <h3>Arrangement</h3>Drag an output to a block or empty space. Click the canvas to rename the
-                arrangement. Use Defaults to edit starting values and Live preview to test changes.
+                arrangement. Adjust variables in Loop, If and Switch blocks during playback. Choose a Switch row
+                to set its input. Mint follows the playing route. Reset live values restores the inspector’s saved
+                defaults.
                 <h3>Files</h3>Ctrl+O opens audio. Select paired files together. Ctrl+S saves an .echoproj
                 alongside its source. Ctrl+E exports a standalone bank.
                 <small>

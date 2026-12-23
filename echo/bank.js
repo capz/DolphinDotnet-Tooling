@@ -1,4 +1,5 @@
 import { check, validate, opcodes, positions, sampleName } from './model.js'
+import { positionBankNodes } from './graph.js'
 import { pcmBytes, adxBytes } from './formats.js'
 
 const scratch = new DataView(new ArrayBuffer(4))
@@ -173,7 +174,7 @@ export function readBank(data, codec, source) {
         t = N + 8 * j
       const at = (k) => word(t + k),
         dest = (k) => 'n' + at(k)
-      const n = { id: 'n' + j, type: opcodes[at(0)], x: 36 + (i % 5) * 230, y: 45 + Math.floor(i / 5) * 218 }
+      const n = { id: 'n' + j, type: opcodes[at(0)] }
       const val = (k) => (word(V + at(1) * 3 + 1) ? f(k) : !!f(k))
       switch (n.type) {
         case 'play':
@@ -214,6 +215,7 @@ export function readBank(data, codec, source) {
       }
       return n
     })
+    positionBankNodes(nodes)
     return { id: 'a' + g, name: name(word(base)), variables, nodes, start: 'n' + word(base + 3) }
   })
   const audio =

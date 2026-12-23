@@ -1,5 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { MagnifyingGlassMinus, MagnifyingGlassPlus, CornersOut, Minus, Plus } from '@phosphor-icons/react'
+import { countOK, numberOK } from './model.js'
+import './LiveControls.css'
+
 export function Button({ tip, children, ...props }) {
   return (
     <button type="button" aria-label={tip} title={tip} {...props}>
@@ -84,6 +87,113 @@ export function NumberBox({ value, label, onChange }) {
       <Button tip={'Increase ' + label} onClick={() => onChange(value + 1)}>
         <Plus />
       </Button>
+    </div>
+  )
+}
+// A gesture on a live value must never drag a node or trigger a canvas shortcut.
+const stop = (e) => e.stopPropagation()
+const liveEvents = { onPointerDown: stop, onWheel: stop }
+
+export function LiveToggle({ name, value, onChange }) {
+  return (
+    <Button
+      {...liveEvents}
+      tip={name}
+      className="live-toggle"
+      role="switch"
+      aria-checked={value}
+      onClick={() => onChange(!value)}
+    >
+      {value ? 'On' : 'Off'}
+      <i aria-hidden="true" />
+    </Button>
+  )
+}
+
+export function LiveNumber({ name, value, onChange, count }) {
+  const [draft, setDraft] = useState(null)
+  const valid = count ? countOK : numberOK
+  const text = draft ?? String(value)
+  const accept = (s) => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s) && valid(Number(s))
+  const timer = useRef()
+  const step = useRef()
+  useLayoutEffect(() => {
+    // Keep trailing dots and zeros when our own keystroke updates the shared value.
+    setDraft((s) => (s && Number(s) === value ? s : null))
+  }, [value])
+  function move(delta) {
+    const next = value + delta
+    if (!valid(next) || next === value) return false
+    setDraft(null)
+    onChange(next)
+    return true
+  }
+  useLayoutEffect(() => {
+    step.current = move
+  })
+  const release = () => clearTimeout(timer.current)
+  useEffect(() => {
+    window.addEventListener('blur', release)
+    return () => {
+      release()
+      window.removeEventListener('blur', release)
+    }
+  }, [])
+  function press(e, delta) {
+    if (!e.isPrimary || e.button !== 0) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    release()
+    move(delta)
+    timer.current = setTimeout(function repeat() {
+      if (step.current(delta)) timer.current = setTimeout(repeat, 90)
+    }, 400)
+  }
+  function button(delta) {
+    return (
+      <Button
+        tip={(delta < 0 ? 'Decrease ' : 'Increase ') + name}
+        disabled={!valid(value + delta) || value + delta === value}
+        onPointerDown={(e) => press(e, delta)}
+        onLostPointerCapture={release}
+        onPointerCancel={release}
+        onPointerUp={release}
+        onClick={(e) => {
+          // Keyboard and assistive activation have no preceding pointer press.
+          if (!e.detail) move(delta)
+        }}
+      >
+        {delta < 0 ? <Minus weight="bold" /> : <Plus weight="bold" />}
+      </Button>
+    )
+  }
+  return (
+    <div {...liveEvents} className={text.length > 3 ? 'live-number wide' : 'live-number'}>
+      {button(-1)}
+      <input
+        role="spinbutton"
+        inputMode={count ? 'numeric' : 'decimal'}
+        aria-label={name}
+        aria-valuenow={value}
+        aria-valuemin={count ? 0 : undefined}
+        aria-valuemax={count ? 16777215 : undefined}
+        aria-invalid={!accept(text)}
+        title={text}
+        value={text}
+        onChange={(e) => {
+          const next = e.target.value
+          setDraft(next)
+          if (accept(next)) onChange(Number(next))
+        }}
+        onBlur={() => setDraft(null)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            move(e.key === 'ArrowUp' ? 1 : -1)
+          }
+        }}
+      />
+      {button(1)}
     </div>
   )
 }
