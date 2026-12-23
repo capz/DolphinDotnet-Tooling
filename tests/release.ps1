@@ -2,10 +2,13 @@ param([Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
 $files = Resolve-Path 'release/files'
 $name = "TexelDolphin-$Version-win-x64.exe"
-if (@(Get-ChildItem -Force $files).Count -ne 2) { throw 'Expected only the EXE and checksum file' }
-$hash = (Get-FileHash "$files/$name").Hash
-if ((Get-Content "$files/SHA256SUMS.txt" -Raw).Trim() -ne "$hash  $name") {
-    throw "Expected one checksum for $name"
+$echoName = "Echo-$Version-win-x64.exe"
+if (@(Get-ChildItem -Force $files).Count -ne 3) { throw 'Expected two executables and checksum file' }
+$checksums = Get-Content "$files/SHA256SUMS.txt"
+if ($checksums.Count -ne 2) { throw 'Expected two checksums' }
+foreach ($file in $name,$echoName) {
+    $hash = (Get-FileHash "$files/$file").Hash
+    if ($checksums -notcontains "$hash  $file") { throw "Invalid checksum for $file" }
 }
 $work = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid()))
 $env:DOTNET_BUNDLE_EXTRACT_BASE_DIR = Join-Path $work 'Extracted'
@@ -42,4 +45,16 @@ try {
     Write-Host "TexelDolphin $Version launched and compiled a texture from the single EXE."
 } finally {
     if (!$app.HasExited) { $app.Kill($true) }
+}
+
+$folder = New-Item -ItemType Directory -Path (Join-Path $work 'Audio')
+$audio = Copy-Item "$files/$echoName" $folder -PassThru
+if ($audio.VersionInfo.FileVersion -ne "$Version.0") { throw 'Wrong Echo version' }
+$editor = Start-Process $audio.FullName -ArgumentList '--smoke' -WorkingDirectory $folder -PassThru
+try {
+    if (!$editor.WaitForExit(60000)) { throw 'Echo did not initialize the editor, Wasm and file bridge' }
+    if ($editor.ExitCode -ne 0) { throw "Echo failed with $($editor.ExitCode)" }
+    Write-Host "Echo $Version initialized the editor and native file bridge."
+} finally {
+    if (!$editor.HasExited) { $editor.Kill($true) }
 }
