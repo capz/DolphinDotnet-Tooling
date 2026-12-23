@@ -1,5 +1,7 @@
 # TexelDolphin
 
+[Echo](echo/README.md) is the companion Windows editor for DolphinDotNet sound banks and interactive arrangements. [Download either editor](https://github.com/capz/TexelDolphin/releases/latest).
+
 TexelDolphin is a Windows x64 editor for UV maps and embedded textures, with native model export for the DolphinDotNet GameCube SDK. The Windows build includes the DolphinDotNet asset compiler.
 It supports adaptive texture resolution using the Texture optimizer, blends otherwise visible seams of down-rezzed model material, manual UV adjustment and LoD output comparison while editing. This facilitates making the output of model generation AI into a resource constrained platform like the Nintendo Gamecube and getting the most quality out of it (something that current tooling and agents are not able to do).
 
@@ -204,7 +206,7 @@ The [villager looks proposal](docs/villager-looks.md) describes how TexelDolphin
 
 ## Automatic Windows releases
 
-Every pull request merged into `main` gets one GitHub Release built from the merge commit. Closing an unmerged PR or pushing a commit directly does not publish a release. The Windows build also runs on proposed PRs without publishing. On Windows the check launches the single EXE in an empty directory and compiles a texture using the bundled DolphinDotNet compiler.
+Every pull request merged into `main` gets one GitHub Release built from the merge commit. Closing an unmerged PR or pushing a commit directly does not publish a release. The Windows build also runs on proposed PRs without publishing. The Windows check launches each editor from its own directory, verifies Echo’s audio renderer and file bridge, and compiles a texture with TexelDolphin’s bundled DolphinDotNet compiler.
 
 Release tags, executable names and Windows file versions follow `0.update.bugfix`. The development baseline is `0.1.1`. No version edit is needed in a PR.
 
@@ -212,7 +214,7 @@ Release tags, executable names and Windows file versions follow `0.update.bugfix
 - Fixes, tests, documentation and maintenance increment only the last number. For example, `0.2.3` becomes `0.2.4`.
 - The workflow recognizes titles starting with `feat`, `feature`, `add`, `adds`, `implement`, `introduce`, `enable`, `support`, `new`, `enhance` or `redesign`, and breaking Conventional Commits such as `refactor!:`. Other titles default to a fix. Optional labels `feature`, `enhancement`, `breaking change` or `release:update` select an update. Labels `bug`, `bugfix` or `release:bugfix` select a fix. Update labels take precedence.
 
-The workflow reserves the version tag before building. It publishes only after the Windows check passes and all assets are uploaded. The workflow uploads only the Windows EXE and its SHA-256 checksum. The release notes and bundled notices link to the exact DolphinDotNet compiler revision. GitHub automatically displays ZIP and tar.gz links for the tagged repository. Rerun a failed workflow or use **Actions → Release TexelDolphin → Run workflow** on `main` with the merged PR number. A retry reuses its reserved version. For a published release, manual recovery checks the SHA-256 manifest against GitHub’s digest and repairs it if needed, leaving the EXE untouched.
+The workflow reserves the version tag before building. It publishes only after the Windows check passes and all assets are uploaded. Each release includes standalone TexelDolphin and Echo executables with one SHA-256 manifest. The release notes and bundled notices link to the exact DolphinDotNet compiler revision. GitHub automatically displays ZIP and tar.gz links for the tagged repository. Rerun a failed workflow or use **Actions → Release TexelDolphin → Run workflow** on `main` with the merged PR number. A retry reuses its reserved version. For a published release, manual recovery checks the SHA-256 manifest against GitHub’s digest and repairs it if needed, leaving published executables untouched.
 
 ## Build and verification
 
@@ -227,7 +229,7 @@ npm run dev -- --host 127.0.0.1 --port 4173 --strictPort
 bash tools/publish.sh ../DolphinDotNet
 ```
 
-The packaged application starts from `release/TexelDolphin/TexelDolphin.exe`. The portable preview is `release/TexelDolphin-Preview.html`. For a local single-file release, run `npm run build` then `python3 tools/build_release.py ../DolphinDotNet 0.2.0` with the compiler Git checkout. Outputs are under `release/files/`. The React application runs offline from a WebView2 virtual host. The Vite preview has no desktop export bridge. Development only needs a loopback connection.
+The packaged application starts from `release/TexelDolphin/TexelDolphin.exe`. The portable preview is `release/TexelDolphin-Preview.html`. To build both single-file executables, follow the [Echo build instructions](echo/README.md#development). Outputs are under `release/files/`. The React application runs offline from a WebView2 virtual host. The Vite preview has no desktop export bridge. Development only needs a loopback connection.
 
 For the scripted checks, install Python Playwright, Pillow and Chromium. After publishing, run `python3 tests/seams.py` for the controlled resize comparison and `python3 tests/feather.py` for 3D painting, undo/redo, linked LODs, 2K textures and embedded GLB checks. Both scripts accept an optional screenshot directory as the first argument and an optional packaged web directory as the second. The [brush verification notes](docs/feather-brush.md) describe the optional FBX pass.
 

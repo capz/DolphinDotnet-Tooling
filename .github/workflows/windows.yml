@@ -37,7 +37,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: capz/DolphinDotNet
-          ref: 9dcc4b6d111b109860be294820d0b14b21b8eced
+          ref: 4ec74f4c91898f09a707fc16c9d058663e9618ba
           path: release/sdk
           persist-credentials: false
           sparse-checkout: |
@@ -45,6 +45,9 @@ jobs:
             tools/DolphinDotNet.Imaging
             src/DolphinDotNet.Core
             eng
+            include
+            source
+            tests
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -57,7 +60,16 @@ jobs:
           npm ci
           npm test
           python3 -m unittest discover -s tests -p 'test_*.py'
-      - name: Bundle the editor, web assets and DolphinDotNet compiler
+      - name: Compile the GameCube audio readers and test Echo
+        env:
+          DND_SDK: release/sdk
+        run: |
+          python3 -m pip install --target "$RUNNER_TEMP/zig" ziglang==0.13.0
+          echo "$RUNNER_TEMP/zig/ziglang" >> "$GITHUB_PATH"
+          ZIG="$RUNNER_TEMP/zig/ziglang/zig" python3 echo/build_codec.py "$DND_SDK"
+          npm run test:echo
+          npm run build:echo
+      - name: Bundle the editors, web assets and DolphinDotNet compiler
         run: |
           npm run build
           python3 tools/build_release.py release/sdk "$VERSION"
@@ -66,6 +78,7 @@ jobs:
           name: windows-x64
           path: |
             release/files/TexelDolphin-${{ env.VERSION }}-win-x64.exe
+            release/files/Echo-${{ env.VERSION }}-win-x64.exe
             release/files/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
@@ -85,6 +98,6 @@ jobs:
         with:
           name: windows-x64
           path: release/files
-      - name: Launch the standalone EXE and test the embedded compiler on Windows
+      - name: Launch both standalone editors and test the embedded compiler on Windows
         shell: pwsh
         run: ./tests/release.ps1 -Version $env:VERSION

@@ -54,6 +54,13 @@ jobs:
           digest=$(jq -er --arg name "$exe" '.assets[] | select(.name == $name) | .digest' release.json)
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           printf '%s  %s\n' "${digest#sha256:}" "$exe" > SHA256SUMS.txt
+          # Releases before Echo have a single executable.
+          audio="Echo-$VERSION-win-x64.exe"
+          if jq -e --arg name "$audio" '.assets[] | select(.name == $name)' release.json >/dev/null; then
+            digest=$(jq -er --arg name "$audio" '.assets[] | select(.name == $name) | .digest' release.json)
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "${digest#sha256:}" "$audio" >> SHA256SUMS.txt
+          fi
           checksum="sha256:$(sha256sum SHA256SUMS.txt | cut -d' ' -f1)"
           if ! jq -e --arg hash "$checksum" '.assets[] | select(.name == "SHA256SUMS.txt" and .digest == $hash)' release.json >/dev/null; then
             gh release upload "$VERSION" --clobber SHA256SUMS.txt
@@ -80,7 +87,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: windows-x64
-      - name: Publish the verified Windows executable
+      - name: Publish the verified Windows executables
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -101,9 +108,9 @@ jobs:
           else
             gh release create "$VERSION" --verify-tag --draft --target "$SHA" \
               --title "TexelDolphin $VERSION" \
-              --notes "Built from #$PR ($SHA). Download TexelDolphin-$VERSION-win-x64.exe and run it on Windows 10 or 11 x64 with WebView2 Evergreen installed. The unsigned executable includes .NET and the DolphinDotNet compiler. [Corresponding compiler source (GPL-2.0-only)](https://github.com/capz/DolphinDotNet/archive/$SDK_SHA.zip)"
+              --notes "Built from #$PR ($SHA). Download TexelDolphin-$VERSION-win-x64.exe for models and textures or Echo-$VERSION-win-x64.exe for sound banks and arrangements. Both unsigned apps include .NET and require Windows 10 or 11 x64 with WebView2 Evergreen. [Editor source](https://github.com/capz/TexelDolphin/archive/$SHA.zip) · [DolphinDotNet compiler and audio source (GPL-2.0-only)](https://github.com/capz/DolphinDotNet/archive/$SDK_SHA.zip)"
           fi
-          gh release upload "$VERSION" --clobber "TexelDolphin-$VERSION-win-x64.exe" SHA256SUMS.txt
+          gh release upload "$VERSION" --clobber "TexelDolphin-$VERSION-win-x64.exe" "Echo-$VERSION-win-x64.exe" SHA256SUMS.txt
           latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 \
             --json tagName --jq '.[].tagName' | grep -E '^0\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
           if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]]; then
