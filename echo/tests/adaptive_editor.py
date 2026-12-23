@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as work, sync_playwright() as pw:
 
     def snap(name):
         if captures:
-            page.screenshot(path=captures / (name + '.png'))
+            page.screenshot(path=captures / (name + '.png'), animations='disabled')
 
     def button(name):
         return page.get_by_role('button', name=name, exact=True)
@@ -178,6 +178,30 @@ with tempfile.TemporaryDirectory() as work, sync_playwright() as pw:
     expect(field('Arrangement')).to_have_value('forest')
     field('Arrangement').select_option(flow['id'])
     expect(page.locator('.data-wire')).to_have_count(2)
+
+    # Author a Set and its destination from scratch and verify the first
+    # rendered block reaches Play with the new value and unchanged default.
+    page.set_viewport_size(dict(width=1560, height=950))
+    click('New arrangement')
+    click('New variable')
+    field('Variable name').fill('Entered')
+    click('Create variable')
+    click('Add node')
+    click('Set variable')
+    field('Set value').select_option('true')
+    page.locator('.card').first.drag_to(graph, target_position=dict(x=670, y=210))
+    field('Playback mode').select_option('Looping segment')
+    field('Decision destination').select_option(index=2)
+    page.locator('.node.set .nodehead').click()
+    field('Next destination').select_option(index=2)
+    tray.get_by_text('Entered').click()
+    click('Play / pause (Space)')
+    expect(page.locator('.playing')).to_contain_text('Exploration')
+    expect(page.get_by_role('switch', name='Preview Entered')).to_be_checked()
+    expect(field('Default Entered')).to_have_value('false')
+    snap('authored')
+    click('Stop')
+    expect(page.get_by_role('switch', name='Preview Entered')).not_to_be_checked()
     assert not errors, errors
     browser.close()
     print(

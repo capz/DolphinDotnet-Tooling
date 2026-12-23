@@ -127,12 +127,23 @@ function App() {
       )
     )
       project.version = 2
+    commit({ ...documentState, project })
+  }
+  function commit(next) {
     const h = history.current
     h.undo.push(documentState)
     if (h.undo.length > 80) h.undo.shift()
     h.redo = []
+    // Appends preserve the entire PCM prefix. Share that buffer with undo
+    // snapshots instead of retaining one full recording per appended file.
+    if (next.audio !== audio) {
+      h.undo = h.undo.map((state) => ({
+        ...state,
+        audio: { ...state.audio, pcm: next.audio.pcm.subarray(0, state.audio.pcm.length) },
+      }))
+    }
     mark(true)
-    setDocument({ ...documentState, project })
+    setDocument(next)
   }
   function editFlow(recipe, layout = false) {
     edit((q) => {
@@ -156,13 +167,7 @@ function App() {
     stop()
     setBusy(true)
     try {
-      const result = await addSource(documentState, file)
-      const h = history.current
-      h.undo.push(documentState)
-      if (h.undo.length > 80) h.undo.shift()
-      h.redo = []
-      mark(true)
-      setDocument(result)
+      commit(await addSource(documentState, file))
     } catch (e) {
       toast(e)
     } finally {
