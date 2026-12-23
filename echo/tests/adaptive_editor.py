@@ -58,6 +58,43 @@ with tempfile.TemporaryDirectory() as work, sync_playwright() as pw:
 
     load('Forest.echoproj', 'Forest.wav')
     expect(page.locator('.filename')).to_have_text('Forest.wav')
+    position = field('Jump to time')
+
+    def jump(text):
+        position.fill(text)
+        position.press('Enter')
+
+    def scrub(name):
+        bounds = field(name).bounding_box()
+        y = bounds['y'] + bounds['height'] / 2
+        page.mouse.move(bounds['x'] + bounds['width'] * 0.25, y)
+        page.mouse.down()
+        page.mouse.move(bounds['x'] + bounds['width'] * 0.75, y, steps=8)
+        page.mouse.up()
+
+    click('Play / pause (Space)')
+    expect(page.locator('footer')).to_contain_text('Playing')
+    click('Play / pause (Space)')
+    expect(page.locator('footer')).to_contain_text('Paused')
+    jump('0:02.500')
+    expect(field('Seek sample')).to_have_value('80000')
+    expect(position).to_have_value('0:02.500')
+    jump('40001f')
+    expect(field('Seek sample')).to_have_value('40001')
+    ruler = page.locator('.seek-ruler')
+    r = ruler.bounding_box()
+    page.mouse.move(r['x'] + 10, r['y'] + 5)
+    page.mouse.down()
+    page.mouse.move(r['x'] + r['width'] / 6, r['y'] + 5, steps=6)
+    page.mouse.up()
+    page.wait_for_function("Math.abs(document.querySelector('.scrubber').value - 64000) < 500")
+    expect(page.locator('.brush')).to_have_count(0)
+    snap('seek-sample')
+    scrub('Seek sample')
+    page.wait_for_function("document.querySelector('.scrubber').value > 90000")
+    click('Play / pause (Space)')
+    page.wait_for_function("document.querySelector('.scrubber').value > 97000")
+    click('Stop')
     click('Arrangement')
     tray = page.locator('.variable-list')
     expect(tray.locator('.variable-item')).to_have_count(4)
@@ -74,6 +111,30 @@ with tempfile.TemporaryDirectory() as work, sync_playwright() as pw:
     expect(page.get_by_role('radio', name='Battle')).to_be_checked()
     expect(field('Default Intensity')).to_have_value('calm')
     snap('set')
+    click('Play / pause (Space)')
+    expect(page.locator('footer')).to_contain_text('Paused')
+    jump('1.250')
+    expect(field('Seek arrangement')).to_have_value('40000')
+    expect(page.locator('.playing')).to_contain_text('Exploration')
+    expect(page.get_by_role('radio', name='Calm')).to_be_checked()
+    jump('0:02.500')
+    expect(page.locator('.playing')).to_contain_text('Battle')
+    expect(page.get_by_role('radio', name='Battle')).to_be_checked()
+    clip = field('Seek playing clip')
+    expect(clip).to_have_value('80000')
+    clip.click(position=dict(x=clip.bounding_box()['width'] / 4, y=12))
+    page.wait_for_function("document.querySelector('.trace .scrubber').value < 38000")
+    expect(position).to_have_value('0:02.500')
+    expect(page.locator('footer')).to_contain_text('Paused')
+    snap('seek-arrangement')
+    click('Play / pause (Space)')
+    scrub('Seek arrangement')
+    page.wait_for_function("document.querySelector('.scrubber').value > 1280000")
+    jump('0:12.000')
+    page.wait_for_function(
+        "() => {const f = document.querySelector('.scrubber').value; return f > 384000 && f < 416000}"
+    )
+    expect(page.locator('.playing')).to_contain_text('Battle')
     click('Reset live values')
     expect(page.locator('.playing')).to_contain_text('Exploration')
     click('Stop')
@@ -205,5 +266,5 @@ with tempfile.TemporaryDirectory() as work, sync_playwright() as pw:
     assert not errors, errors
     browser.close()
     print(
-        'Adaptive controls, real worklet playback, fan-out wiring, variable CRUD, undo and reload passed.'
+        'Sample and arrangement seeks, worklet playback, fan-out wiring, variable edits and reload passed.'
     )

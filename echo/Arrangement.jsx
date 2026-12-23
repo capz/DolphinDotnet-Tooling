@@ -1082,13 +1082,18 @@ export function Arrangement({ m }) {
               <Equalizer className="mint" />
               {live.sample && (
                 <>
-                  <progress
-                    max={live.sample.end - live.sample.start}
-                    value={live.cursor - live.sample.start}
+                  <input
+                    type="range"
+                    className="scrubber"
+                    aria-label="Seek playing clip"
+                    min={0}
+                    max={live.clipEnd - live.clipStart - 1}
+                    value={Math.min(live.cursor, live.clipEnd - 1) - live.clipStart}
+                    onChange={(e) => m.seek(+e.target.value, true)}
                   />
                   <span>
-                    {((live.cursor - live.sample.start) / audio.rate).toFixed(1)} /{' '}
-                    {((live.sample.end - live.sample.start) / audio.rate).toFixed(1)} s
+                    {((live.cursor - live.clipStart) / audio.rate).toFixed(1)} /{' '}
+                    {((live.clipEnd - live.clipStart) / audio.rate).toFixed(1)} s
                   </span>
                 </>
               )}

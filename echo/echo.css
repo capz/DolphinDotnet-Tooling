@@ -245,7 +245,10 @@ header button:has(svg:only-child),
   border-right: 1px solid var(--outline);
   margin: 0 0.5em;
 }
-.toolbar strong {
+.toolbar input.timecode {
+  flex: 0 0 7.1em;
+  width: 7.1em;
+  text-align: center;
   font-variant-numeric: tabular-nums;
   font-weight: 580;
 }
@@ -1058,12 +1061,36 @@ tbody tr:hover {
   max-width: 18%;
   flex-shrink: 0;
 }
-.trace progress {
+.toolbar input.scrubber,
+.trace input.scrubber {
+  cursor: pointer;
+  height: 24px;
+  min-width: 56px;
   flex: 1;
-  width: auto;
-  min-width: 0;
+  max-width: 350px;
+  --track: var(--accent);
+  accent-color: var(--track);
 }
-.trace progress::-webkit-progress-value {
+.trace input.scrubber {
+  --track: var(--mint);
+  max-width: none;
+}
+.seek-ruler {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 30px;
+  cursor: ew-resize;
+}
+.timeline .playhead {
+  background: var(--mint);
+}
+.timeline .playhead::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
   background: var(--mint);
 }
 @media (max-height: 780px) {
@@ -1098,7 +1125,7 @@ tbody tr:hover {
   .toolbar input[type='range'] {
     width: 60px;
   }
-  .trace progress + span:not(:last-child) {
+  .trace .scrubber + span:not(:last-child) {
     display: none;
   }
   .trace span.accent {

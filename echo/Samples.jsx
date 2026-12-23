@@ -246,7 +246,9 @@ export function Samples({ m }) {
     span = hi - lo
   const [ticks, setTicks] = useState(10)
   useEffect(() => {
-    const ro = new ResizeObserver(([entry]) => setTicks(clamp(Math.floor(entry.contentRect.width / 96), 2, 12)))
+    const ro = new ResizeObserver(([entry]) =>
+      setTicks(clamp(Math.floor(entry.contentRect.width / 96), 2, 12)),
+    )
     ro.observe(area.current)
     return () => ro.disconnect()
   }, [])
@@ -279,6 +281,20 @@ export function Samples({ m }) {
         const from = clamp(lo - Math.round((x * span) / width), 0, frames - span)
         setBounds([from, from + span])
       })
+      return
+    }
+    if (preview && !edge && e.clientY - area.current.getBoundingClientRect().top < 30) {
+      const r = area.current.getBoundingClientRect()
+      const scrub = (ev) =>
+        m.seek(
+          clamp(
+            Math.round(lo + ((ev.clientX - r.left) * span) / r.width),
+            preview.start,
+            preview.duration - 1,
+          ),
+        )
+      scrub(e)
+      drag(e, (_, __, ev) => scrub(ev))
       return
     }
     if (edge) {
@@ -399,7 +415,10 @@ export function Samples({ m }) {
           {active && (
             <div
               className={'interval ' + active.kind}
-              style={{ left: percentage(active.start), width: (100 * (active.end - active.start)) / span + '%' }}
+              style={{
+                left: percentage(active.start),
+                width: (100 * (active.end - active.start)) / span + '%',
+              }}
             >
               {['start', 'end'].map((edge) => (
                 <i key={edge} className={edge} onPointerDown={(e) => start(e, edge)} />
@@ -416,6 +435,7 @@ export function Samples({ m }) {
               }}
             />
           )}
+          {preview && <div className="seek-ruler" title="Drag to seek in the playing sample" />}
           {preview && <div className="playhead" style={{ left: percentage(preview.cursor) }} />}
         </div>
         <div className="row traytitle">

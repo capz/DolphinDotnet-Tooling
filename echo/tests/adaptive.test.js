@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compileBank, readBank } from '../bank.js'
 import { engine } from '../engine.js'
+import { ScoreTimeline, parsePosition } from '../timeline.js'
 import { validate, checkDraft } from '../model.js'
 import { accepts, changeDefinition, definitions } from '../adaptive.js'
 import { adxBytes } from '../formats.js'
@@ -286,4 +287,92 @@ test('rapid aligned requests finish the current fade first and identical signals
   same.render(12)
   same.set_input(0, 0, 1)
   assert.deepEqual(same.render(5), Array(5).fill(32767))
+})
+
+function session(p) {
+  const codec = engine(module)
+  codec.open(compileBank(p, audio), 0)
+  const { wasm } = codec,
+    ptr = codec.reserve(8192)
+  const timeline = new ScoreTimeline(wasm, 1, [0, 5, 3, 6], [0, 0, 2, 0.25])
+  const data = new DataView(wasm.memory.buffer, ptr)
+  return {
+    timeline,
+    wasm,
+    play(frames) {
+      assert.ok(frames <= 4096)
+      const n = timeline.render(ptr, frames)
+      return Array.from({ length: n }, (_, i) => data.getInt16(2 * i))
+    },
+  }
+}
+test('timecodes accept seconds, minutes and exact frame positions', () => {
+  assert.equal(parsePosition('1:02.500', 8000), 500000)
+  assert.equal(parsePosition(' 0.125 ', 8000), 1000)
+  assert.equal(parsePosition('40001f', 8000), 40001)
+  for (const s of ['0:60', '1:2:3', '-1', '1.2f', '', 'NaN']) assert.ok(Number.isNaN(parsePosition(s, 8000)))
+})
+test('scrubbing restores the exact frame, Set writes, fade phase and recorded future requests', () => {
+  const p = score(false, 'Next beat', 100)
+  const a = p.arrangements[0]
+  a.nodes[0].yes = 'set'
+  a.nodes.push({ type: 'set', id: 'set', input: 'level', value: 'Battle', next: 'Battle', x: 10, y: 20 })
+  const { timeline, wasm, play } = session(p)
+  assert.equal(timeline.duration, 0)
+  const before = play(250)
+  timeline.record([[0, 1]])
+  const pcm = before.concat(play(4096))
+  assert.equal(wasm.input_value(1), 2)
+  for (const frame of [4027, 5, 4000, 3999, 4099, 0, 2000, 221]) {
+    assert(timeline.jump(frame))
+    assert.equal(wasm.input_value(1), frame < 4000 ? 0 : 2)
+    assert.deepEqual(play(135), pcm.slice(frame, frame + 135))
+  }
+  assert(timeline.jump(100))
+  timeline.record([[3, 0.8]])
+  play(4080)
+  assert.equal(wasm.info(0), 1)
+  assert(timeline.jump(8000 * 3600))
+  assert.equal(play(1)[0], 1000 + 10 + ((8000 * 3600 - 10) % 1990))
+})
+test('jump across a finite loop, request an exit, replay it and recover from invalid seeks', () => {
+  const p = score()
+  p.arrangements[0].start = 'verse'
+  p.arrangements[0].nodes = [
+    { type: 'loop', name: 'Verse', id: 'verse', iterations: 3, body: 'play', done: 'outro' },
+    { type: 'play', sample: 'Calm', id: 'play', next: 'repeat' },
+    { type: 'endPass', id: 'repeat', loop: 'verse' },
+    { type: 'play', sample: 'Alert', id: 'outro', next: 'end' },
+    { type: 'end', id: 'end' },
+  ].map((n, i) => ({ ...n, x: i * 220, y: 0 }))
+  const { timeline, wasm, play } = session(p)
+  assert.equal(timeline.duration, 8000)
+  assert(timeline.jump(4010))
+  assert.equal(wasm.info(5), 2)
+  assert.deepEqual(play(1), [1010])
+  assert(timeline.jump(2000))
+  assert.equal(wasm.info(5), 1)
+  timeline.record('exit')
+  assert.equal(timeline.duration, 6000)
+  assert(timeline.jump(4000))
+  assert.deepEqual(play(1), [3000])
+  assert(!timeline.jump(6000))
+  assert(!timeline.jump(-1))
+  assert.deepEqual(play(1), [3001])
+  assert(timeline.jump(1999))
+  assert.equal(play(2002).at(-1), 3000)
+})
+test('local clip scrubs keep arrangement time and move a pending custom cue', () => {
+  const { timeline, wasm, play } = session(score(true, 'Custom cue'))
+  play(10)
+  timeline.record([[1, 1]])
+  play(10)
+  assert.equal(wasm.info(9), 30)
+  assert(timeline.record({ clip: 45 }))
+  assert.equal(wasm.info(9), 5)
+  assert.equal(timeline.frame, 20)
+  assert.deepEqual(play(6), [1045, 1046, 1047, 1048, 1049, 3000])
+  assert(timeline.jump(20))
+  assert.deepEqual(play(6), [1045, 1046, 1047, 1048, 1049, 3000])
+  assert(!timeline.record({ clip: 2000 }))
 })

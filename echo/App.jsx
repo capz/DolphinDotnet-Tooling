@@ -22,7 +22,7 @@ import '@fontsource-variable/inter'
 import './echo.css'
 import { DolphinWordmark } from '../src/DolphinWordmark.jsx'
 import { uid, byId, connect, outputs, cleanName, unique, validateGraph, countOK } from './model.js'
-import { Button, Field, Pick, time } from './Controls.jsx'
+import { Button, Field, Pick, SeekControls, time } from './Controls.jsx'
 import { Samples, ExportOptions } from './Samples.jsx'
 import { Arrangement } from './Arrangement.jsx'
 import { accepts } from './adaptive.js'
@@ -387,6 +387,7 @@ function App() {
     flow,
     tab,
     preview,
+    seek: (frame, clip = false) => transport.seek(frame, clip),
     toast,
     edit,
     editFlow,
@@ -573,14 +574,14 @@ function App() {
             <Repeat />
           </Button>
         )}
-        <strong>{time(preview?.time || 0)}</strong>
+        <SeekControls m={m} />
         {!!tab ? (
           <button className="boxed exit" disabled={!preview?.loop} onClick={() => transport.exit()}>
             <ArrowLineRight />
             Exit loop
           </button>
         ) : (
-          p && <small>/ {time(p.frames / audio.rate)}</small>
+          p && <small>/ {time((preview?.duration ?? p.frames) / audio.rate)}</small>
         )}
         <span className="divider" />
         <SpeakerHigh />
@@ -685,6 +686,9 @@ function App() {
               </section>
             ) : (
               <section>
+                <h3>Playback</h3>While playing or paused, drag the purple slider or enter a time like 1:02.500
+                or a frame like 32000f and press Enter. Drag the sample ruler or the mint bar in Arrangement
+                to scrub within the playing clip.
                 <h3>Samples</h3>Drag to select. R adds a range and L adds a loop. Drag a handle to move it.
                 Scroll to zoom, Alt-drag to pan. Double-click a Play node to audition.
                 <h3>Arrangement</h3>Drag an output to a block or empty space. Click the canvas to rename the

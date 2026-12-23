@@ -28,3 +28,9 @@ The production web build runs in Chromium with the same WebAssembly renderer use
 - [Shared input](docs/adaptive-fanout.png) shows one variable dragged onto a blank arrangement and connected to two separate If blocks. Saving and reopening restores both connections.
 
 The same run tests variable creation, rename, delete protection, undo, redo, adding audio, project reload and a standalone bank round trip. The original editor regression covers pause and resume, ordinary ADX audio, loops and failed imports. The Windows release smoke test opens a generated ADX from a path with spaces. Smoke mode skips writing registry keys. These checks do not measure physical device latency or speaker output.
+
+## Scrubbing and jumps
+
+[Sample ruler](docs/seek-sample.png) shows a paused sample after dragging its ruler. The test enters an exact frame, moves the ruler and verifies the selection is unchanged. [Arrangement scrub](docs/seek-arrangement.png) shows the session paused at 2.5 seconds and the live clip moved to 1.0 seconds. The test rewinds across the Set operation, checks the restored selector, scrubs forward during playback and jumps back by typing a time.
+
+The offline suite compares the PCM immediately after seeking with uninterrupted playback through a crossfade. It also checks a one-hour jump in a repeating score, an exit requested at a pass boundary and cue timing after moving the clip cursor.

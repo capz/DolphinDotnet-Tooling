@@ -3,6 +3,7 @@ import rendererUrl from './render.js?worker&url'
 import { compileBank, ordered } from './bank.js'
 import { moduleReady } from './io.js'
 import { check, routeTo } from './model.js'
+import { lastFrame } from './timeline.js'
 
 // AudioWorklet fetches may bypass the desktop application's virtual host.
 // Load the bundled, self-contained script in the page and hand it to the
@@ -30,7 +31,7 @@ export class Preview {
     this.node?.port?.postMessage('stop')
     this.node?.disconnect()
     this.ctx?.close().catch(() => {})
-    this.ctx = this.node = this.pendingInputs = this.flow = null
+    this.ctx = this.node = this.pendingInputs = this.flow = this.sampleSeek = null
     this.report(null)
   }
   encode(values) {
@@ -51,6 +52,10 @@ export class Preview {
   }
   volume(value) {
     if (this.gain) this.gain.gain.value = value
+  }
+  seek(frame, clip = false) {
+    if (this.sampleSeek) this.sampleSeek(frame)
+    else this.node?.port?.postMessage(clip ? { clip: frame } : { seek: frame })
   }
   exit() {
     this.node?.port?.postMessage('exit')
@@ -99,9 +104,13 @@ export class Preview {
           history = []
         let prior = 0,
           route = []
-        let error = 0
-        node.port.onmessage = ({ data: { values: v, inputs, frame, done, changed } }) => {
+        let error = 0,
+          horizon = audio.rate * 60
+        node.port.onmessage = ({
+          data: { values: v, inputs, frame, duration, done, changed, jumped, error: seekError },
+        }) => {
           if (stopped()) return
+          if (seekError) return this.fail(new Error(seekError))
           if (v[10] && !error) {
             error = v[10]
             this.fail(
@@ -127,13 +136,17 @@ export class Preview {
             if (Object.keys(changes).length) config.onSet(changes)
           }
           if (done) return finish()
-          if (v[2] !== prior) {
+          if (jumped) history.length = 0
+          if (jumped || v[2] !== prior) {
             history.push(s)
             if (history.length > 6) history.shift()
             prior = v[2]
             route = routeTo(flow, flow.nodes[v[3]]?.id, inputs)
           }
+          if (!duration && frame > horizon)
+            horizon = Math.min(lastFrame, Math.max(horizon * 2, frame + audio.rate * 60))
           this.report({
+            horizon,
             paused: ctx.state === 'suspended',
             route,
             flow: flow.id,
@@ -149,6 +162,10 @@ export class Preview {
             limit: v[6],
             sample: s,
             cursor: v[1],
+            frame,
+            duration,
+            clipStart: v[11],
+            clipEnd: v[12],
             time: frame / audio.rate,
             history: history.slice(),
           })
@@ -173,25 +190,54 @@ export class Preview {
             data[j] = audio.pcm[frame * audio.channels + ch] / 32768
           }
         }
-        const node = (this.node = ctx.createBufferSource())
-        node.buffer = buffer
-        node.loop = repeat
-        node.onended = finish
-        node.connect(gain)
-        const offset = ctx.currentTime
+        let origin, first
         const tick = () => {
           if (stopped()) return
-          const time = ctx.currentTime - offset,
-            f = Math.floor(time * audio.rate) % buffer.length
+          const elapsed = first + Math.max(0, Math.round((ctx.currentTime - origin) * audio.rate))
+          const f = repeat ? elapsed % buffer.length : Math.min(elapsed, buffer.length - 1)
           const cursor = seam ? (f < edge ? end - edge + f : start + f - edge) : start + f
           this.report({
             time: cursor / audio.rate,
             cursor,
+            frame: cursor,
+            start,
+            duration: end,
             paused: ctx.state === 'suspended',
           })
           requestAnimationFrame(tick)
         }
-        node.start()
+        // Buffer sources are one-shot. Keep the decoded buffer and context
+        // (including paused state), and retire the previous source before
+        // starting a replacement at a frame-exact offset.
+        const startAt = (offset) => {
+          if (this.node) {
+            this.node.onended = null
+            this.node.stop()
+            this.node.disconnect()
+          }
+          const node = (this.node = ctx.createBufferSource())
+          node.buffer = buffer
+          node.loop = repeat
+          node.onended = () => {
+            if (this.node === node) finish()
+          }
+          node.connect(gain)
+          origin = ctx.currentTime
+          first = offset
+          node.start(0, offset / audio.rate)
+        }
+        this.sampleSeek = (frame) => {
+          if (frame < start || frame >= end)
+            return this.fail(new Error('Choose a time inside the playing range'))
+          let offset = frame - start
+          if (seam) {
+            if (frame >= end - edge) offset = frame - end + edge
+            else if (frame < start + edge) offset += edge
+            else return this.fail(new Error('Choose a time inside the loop seam'))
+          }
+          startAt(offset)
+        }
+        startAt(0)
         tick()
       }
       await ctx.resume()

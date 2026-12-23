@@ -16,6 +16,16 @@ Ranges and loops share the source audio. Name a loop or use its generated label.
 
 **Ctrl+S** saves a versioned `.echoproj` with source basenames and hashes, samples, graph layout, defaults and export choices. Keep it alongside the original audio and any paired data file. For drag-and-drop, include all three as needed. Echo checks source identity before replacing the current project. **Ctrl+Z** and **Ctrl+Y** undo and redo changes. You can save incomplete wiring and finish it later.
 
+## Scrubbing and jumping
+
+While playing or paused, drag the purple slider in the toolbar. For a precise jump, select the time field, enter `1:02.500`, `62.5` (seconds) or `32000f` (decoded frames) and press **Enter**. **Escape** cancels the edit. A paused preview stays paused.
+
+- **Samples** uses positions in the source, limited to the playing range. Drag the time ruler along the top of the waveform to scrub without changing the selection. The waveform below the ruler still selects ranges.
+- **Arrangement** uses elapsed time from the start of the flow. Finite arrangements use the expected duration of the current route. Open-ended arrangements start with a one-minute slider that grows with playback. You can type a later time directly. Drag the mint bar in **Playback** to change the current clip's position while keeping the arrangement clock. This ends the current fade and recalculates any pending cue.
+- Seeking reconstructs the session’s live inputs, Set operations, loop passes, exits and crossfades. A new input or clip scrub after rewinding replaces later gestures. These gestures stay in the current preview session. If a jump goes past End or exceeds the graph decision budget, the previous playback position remains available.
+
+![Seeking within the sample ruler](docs/seek-sample.png)
+
 ## Arrangement
 
 ![InCombat queues Battle for the next bar while Exploration plays](docs/adaptive-pending.png)
