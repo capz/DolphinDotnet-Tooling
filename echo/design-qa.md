@@ -18,3 +18,19 @@ Before the change, typing 6 into passes left playback at “Pass 1 of 3” until
 The Island playback check followed intro, plaza, harbor, meadow, parade and outro. In the [branch selection capture](docs/next-branch.png), lavender shows the next selection and mint still leads to harbor. Choosing Default set zone to 2. Meadow started on pass three. Turning festival on routed pass four to parade. Setting leaving then sent playback to the outro without starting pass five.
 
 The offline regression in `tests/editor.py` verifies shared inputs, invalid counts, both If operands, numeric and Boolean Switch rows, keyboard toggling, reset and saved project contents. The ADX check [shows the imported chorus](docs/adx.png) at frames 40004–188012. The test also edits and reopens a loop, checks bank export and import, exits an infinite loop, wires a second arrangement and verifies that a failed import leaves the project open.
+
+## Adaptive arrangements
+
+The production web build runs in Chromium with the same WebAssembly renderer used by Echo. Run `python3 echo/tests/adaptive_editor.py captures` after building to regenerate the captures from original test tones. The script checks equal column widths at 1560 × 950 and exercises Fit all and variable creation at 960 × 660.
+
+- [Forest at the next bar](docs/adaptive-pending.png) shows Exploration still playing while Battle waits. After the boundary the Intensity radio selects Battle and its saved default remains Calm.
+- [Segment cue](docs/adaptive-segments.png) shows Alert selected while Exploration continues to the Phrase cue.
+- [Shared input](docs/adaptive-fanout.png) shows one variable dragged onto a blank arrangement and connected to two separate If blocks. Saving and reopening restores both connections.
+
+The same run tests variable creation, rename, delete protection, undo, redo, adding audio, project reload and a standalone bank round trip. The original editor regression covers pause and resume, ordinary ADX audio, loops and failed imports. The Windows release smoke test opens a generated ADX from a path with spaces. Smoke mode skips writing registry keys. These checks do not measure physical device latency or speaker output.
+
+## Scrubbing and jumps
+
+[Sample ruler](docs/seek-sample.png) shows a paused sample after dragging its ruler. The test enters an exact frame, moves the ruler and verifies the selection is unchanged. [Arrangement scrub](docs/seek-arrangement.png) shows the session paused at 2.5 seconds and the live clip moved to 1.0 seconds. The test rewinds across the Set operation, checks the restored selector, scrubs forward during playback and jumps back by typing a time.
+
+The offline suite compares the PCM immediately after seeking with uninterrupted playback through a crossfade. It also checks a one-hour jump in a repeating score, an exit requested at a pass boundary and cue timing after moving the clip cursor.

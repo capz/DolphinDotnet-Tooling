@@ -14,8 +14,8 @@ import {
   Waveform,
   ClockCounterClockwise,
   ArrowCounterClockwise,
-  Hash,
-  ToggleRight,
+  SlidersHorizontal,
+  PencilSimpleLine,
   Copy,
   CaretRight,
   X,
@@ -47,10 +47,15 @@ import {
   drag,
   Seg,
 } from './Controls.jsx'
+import { Grid, Music } from './Music.jsx'
+import { VariableTray, VariableEditor, Value } from './Variables.jsx'
+import { accepts, changeDefinition, display, types as variableTypes } from './adaptive.js'
 import { size, outputY } from './graph.js'
 
 const types = {
   play: ['Play', Play],
+  set: ['Set variable', PencilSimpleLine],
+  input: ['Variable', SlidersHorizontal],
   loop: ['Loop', Repeat],
   if: ['If', GitBranch],
   switch: ['Switch', TreeStructure],
@@ -60,94 +65,46 @@ const types = {
 const ids = (items) => items.map((x) => [x.id, x.name])
 const names = (items) => items.map((x) => [x.id, sampleName(x)])
 
-function Variables({ m }) {
-  const { flow: a, editFlow } = m
-  const [adding, setAdding] = useState(null)
-  function commit() {
-    if (!adding.name.trim() || a.variables.some((v) => v.name === adding.name))
-      return m.toast('Use a unique variable name')
-    editFlow((g) => g.variables.push({ ...adding, id: uid(), default: adding.type === 'bool' ? false : 0 }))
-    setAdding(null)
+function ports(n) {
+  if (n.type === 'loop')
+    return [
+      ['count', n.iterations?.variable, 62],
+      ['exit', n.exitIf, n.iterations?.variable != null ? 109 : 83],
+    ]
+  if (n.type === 'if')
+    return [
+      ['input', n.input, 64],
+      ['rhs', n.rhs, 109],
+    ]
+  if (n.type === 'switch' || n.type === 'set') return [['input', n.input, 64]]
+  return []
+}
+function binding(n, v) {
+  const input = v?.id
+  if (n.type === 'set') return { input, value: v?.default }
+  if (n.type === 'if') return { input, value: v?.type === 'bool' ? true : 0, rhs: '', op: '==' }
+  return { input, cases: v?.type === 'enum' ? v.options.map((o) => ({ value: o.id, next: null })) : [] }
+}
+function canBind(n, v) {
+  if (n.type === 'switch') return v.type !== 'float'
+  if (n.type === 'if') return v.type !== 'enum'
+  return true
+}
+function availableCase(node, v) {
+  if (v.type === 'enum') return v.options.find((o) => !node.cases.some((c) => c.value === o.id))?.id
+  if (v.type === 'integer') {
+    const used = new Set(node.cases.map((c) => c.value))
+    let i = v.min ?? Math.min(0, v.max ?? 0)
+    while (used.has(i)) i++
+    if (accepts(v, i)) return i
+    if (v.min == null) {
+      i = (v.max ?? 0) - 1
+      while (used.has(i)) i--
+      if (accepts(v, i)) return i
+    }
+    return undefined
   }
-  function update(v, x) {
-    if (v.type === 'number' && !numberOK(x)) return m.toast('Use a finite number in single-precision range')
-    if (m.countIds.has(v.id) && !countOK(x)) return m.toast('Use a whole count from 0 to 16777215')
-    editFlow((g) => (byId(g.variables, v.id).default = x))
-  }
-  function remove(v) {
-    if (a.nodes.some((n) => [n.input, n.rhs, n.exitIf, n.iterations?.variable].includes(v.id)))
-      return m.toast('Unlink the variable from its nodes first')
-    editFlow((g) => (g.variables = g.variables.filter((x) => x.id !== v.id)))
-  }
-  return (
-    <section className="variables">
-      <div className="row spread">
-        <h3>Variable defaults</h3>
-        <Button
-          tip="Add variable"
-          onClick={() => setAdding({ name: unique('Variable', a.variables), type: 'bool' })}
-        >
-          <Plus />
-        </Button>
-      </div>
-      {adding && (
-        <>
-          <Field label="Variable name" value={adding.name} onChange={(name) => setAdding({ ...adding, name })} />
-          <div className="pair">
-            <Pick
-              label="Variable type"
-              options={[
-                ['bool', 'Boolean'],
-                ['number', 'Number'],
-              ]}
-              value={adding.type}
-              onChange={(type) => setAdding({ ...adding, type })}
-            />
-            <button className="primary" onClick={commit}>
-              Add
-            </button>
-            <button onClick={() => setAdding(null)}>Cancel</button>
-          </div>
-        </>
-      )}
-      <div>
-        {a.variables.map((v) => (
-          <div key={v.id} className="row var">
-            {v.type === 'bool' ? <ToggleRight className="amber" /> : <Hash className="blue" />}
-            <Field
-              className="grow"
-              label="Variable name"
-              title={v.name}
-              value={v.name}
-              onChange={(name) => editFlow((g) => (byId(g.variables, v.id).name = name))}
-            />
-            {v.type === 'bool' ? (
-              <Pick
-                label={'Default ' + v.name}
-                value={String(v.default)}
-                options={[
-                  ['true', 'True'],
-                  ['false', 'False'],
-                ]}
-                onChange={(x) => update(v, x === 'true')}
-              />
-            ) : (
-              <Field
-                label={'Default ' + v.name}
-                type="number"
-                step="any"
-                value={v.default}
-                onChange={(x) => update(v, x)}
-              />
-            )}
-            <Button tip="Remove variable" onClick={() => remove(v)}>
-              <Trash />
-            </Button>
-          </div>
-        ))}
-      </div>
-    </section>
-  )
+  return unusedCase(node.cases, v.type)
 }
 
 function nodeName(p, node) {
@@ -164,10 +121,14 @@ function BlockInput({ m, id }) {
   return (
     <div className="live-row">
       <span title={name}>{name}</span>
-      {type === 'bool' ? (
+      {type === 'enum' ? (
+        <div className="enum-inline" onPointerDown={(e) => e.stopPropagation()}>
+          <Pick label={name} options={ids(variable.options)} value={props.value} onChange={props.onChange} />
+        </div>
+      ) : type === 'bool' ? (
         <LiveToggle key={id} {...props} />
       ) : (
-        <LiveNumber key={id} {...props} count={m.countIds.has(id)} />
+        <LiveNumber key={id} {...props} count={m.countIds.has(id)} validate={(x) => accepts(variable, x)} />
       )}
     </div>
   )
@@ -185,7 +146,8 @@ function LoopInfo({ m, node, done }) {
   const limit = loopLimit(node, m.values)
   let text
   if (done) text = 'Complete'
-  else if (live && (m.values.get(node.exitIf) || (limit >= 0 && limit <= live.completed + 1))) text = 'Final pass'
+  else if (live && (m.values.get(node.exitIf) || (limit >= 0 && limit <= live.completed + 1)))
+    text = 'Final pass'
   else if (limit == null) text = 'Choose count'
   else if (limit < 0) text = 'Infinite'
   else if (live) {
@@ -214,7 +176,7 @@ function CaseChoice({ m, node, label, destination, selected, value }) {
   const title = invalidCount
     ? 'A loop count must be a whole number from 0 to 16777215'
     : disabled
-      ? 'Both Boolean values have cases'
+      ? 'No unused value for this branch'
       : label + ' · ' + destination
   return (
     <label className="case-choice" title={title} onPointerDown={(e) => e.stopPropagation()}>
@@ -238,9 +200,15 @@ function Properties({ m }) {
     return (
       <section>
         <h3>Arrangement</h3>
-        <Field label="Arrangement name" value={a.name} onChange={(name) => editFlow((g) => (g.name = name))} />
+        <Field
+          label="Arrangement name"
+          value={a.name}
+          onChange={(name) => editFlow((g) => (g.name = name))}
+        />
+        <Grid m={m} />
         <small>
-          Drag a bank sample onto the canvas. Drag an output to a node or choose a destination in the inspector.
+          Drag a bank sample onto the canvas. Drag an output to a node or choose a destination in the
+          inspector.
         </small>
         <button
           className="textbtn"
@@ -263,14 +231,16 @@ function Properties({ m }) {
     variable = byId(a.variables, n.input)
   const loops = a.nodes.filter((x) => x.type === 'loop'),
     booleans = a.variables.filter((v) => v.type === 'bool'),
-    numbers = a.variables.filter((v) => v.type === 'number')
+    numbers = a.variables.filter((v) => ['integer', 'number'].includes(v.type))
   const it = n.iterations
-  const nodeOptions = a.nodes.map((x, i) => [x.id, i + 1 + ' · ' + nodeName(p, x)])
+  const nodeOptions = a.nodes.flatMap((x, i) =>
+    x.type === 'input' ? [] : [[x.id, i + 1 + ' · ' + nodeName(p, x)]],
+  )
   const target = ([pin, label, to]) => (
     <div key={pin} className="row output">
-      <label>{label}</label>
+      <label>{n.music ? 'Decision' : label}</label>
       <Pick
-        label={label + ' destination'}
+        label={(n.music ? 'Decision' : label) + ' destination'}
         empty="Connect…"
         value={to}
         options={nodeOptions}
@@ -312,6 +282,49 @@ function Properties({ m }) {
         </Button>
       </div>
       <section>
+        {n.type === 'input' && (
+          <>
+            <label>Variable</label>
+            <strong>{variable?.name || 'Missing variable'}</strong>
+            {variable && (
+              <>
+                <small>
+                  {variableTypes[variable.type]} · Drag the blue square to an input on another block.
+                </small>
+                <Value
+                  live
+                  v={variable}
+                  label={'Preview ' + variable.name}
+                  value={m.values.get(variable.id)}
+                  onChange={(x) => m.setLive(variable.id, x)}
+                />
+              </>
+            )}
+          </>
+        )}
+        {n.type === 'set' && (
+          <>
+            <label>Variable</label>
+            <Pick
+              label="Set variable target"
+              value={n.input}
+              empty="Choose variable"
+              options={ids(a.variables)}
+              onChange={(id) => update(binding(n, byId(a.variables, id)))}
+            />
+            {variable && (
+              <>
+                <label>Value</label>
+                <Value
+                  v={variable}
+                  label="Set value"
+                  value={n.value}
+                  onChange={(value) => update({ value })}
+                />
+              </>
+            )}
+          </>
+        )}
         {n.type === 'play' && (
           <>
             <label>Bank sample</label>
@@ -324,6 +337,7 @@ function Properties({ m }) {
             />
             {sample && (
               <>
+                <Music m={m} sample={sample} update={update} />
                 <div className="mini">
                   <Wave audio={m.audio} from={sample.start} to={sample.end} tick={2} />
                 </div>
@@ -417,16 +431,16 @@ function Properties({ m }) {
               label="Input"
               value={n.input}
               empty="Select variable"
-              options={ids(a.variables)}
-              onChange={(input) =>
-                update({
-                  input,
-                  value: byId(a.variables, input)?.type === 'bool' ? true : 0,
-                  rhs: '',
-                  op: '==',
-                  ...(n.type === 'switch' ? { cases: [] } : {}),
-                })
-              }
+              options={ids(a.variables.filter((v) => canBind(n, v)))}
+              onChange={(input) => {
+                if (
+                  n.type === 'switch' &&
+                  n.cases.some((c) => c.next) &&
+                  !confirm('Replace the Switch cases and their connections?')
+                )
+                  return
+                update(binding(n, byId(a.variables, input)))
+              }}
             />
             {n.type === 'if' && variable && (
               <>
@@ -473,10 +487,19 @@ function Properties({ m }) {
               <>
                 <label>Case and output</label>
                 {n.cases.map((c, i) => {
-                  const change = (props) => editFlow((g) => Object.assign(byId(g.nodes, n.id).cases[i], props))
+                  const change = (props) =>
+                    editFlow((g) => Object.assign(byId(g.nodes, n.id).cases[i], props))
                   return (
                     <div className="row case" key={i}>
-                      {variable.type === 'bool' ? (
+                      {variable.type === 'enum' ? (
+                        <Pick
+                          label={'Case ' + i}
+                          value={c.value}
+                          empty="Select option"
+                          options={ids(variable.options)}
+                          onChange={(value) => change({ value })}
+                        />
+                      ) : variable.type === 'bool' ? (
                         <Toggle label={'Case ' + i} value={c.value} onChange={(value) => change({ value })} />
                       ) : (
                         <Field
@@ -504,13 +527,13 @@ function Properties({ m }) {
                 })}
                 <button
                   className="textbtn"
-                  disabled={variable.type === 'bool' && n.cases.length >= 2}
+                  disabled={availableCase(n, variable) === undefined || n.cases.length >= 128}
                   onClick={() =>
                     update({
                       cases: [
                         ...n.cases,
                         {
-                          value: unusedCase(n.cases, variable.type),
+                          value: availableCase(n, variable),
                           next: null,
                         },
                       ],
@@ -527,7 +550,7 @@ function Properties({ m }) {
         {outputs(n)
           .filter(([k]) => typeof k === 'string')
           .map(target)}
-        {a.start !== n.id && n.type !== 'endPass' && (
+        {a.start !== n.id && !['input', 'endPass'].includes(n.type) && (
           <button className="textbtn" onClick={() => editFlow((g) => (g.start = n.id))}>
             <Flag />
             Set as start
@@ -539,6 +562,17 @@ function Properties({ m }) {
 }
 export function Arrangement({ m }) {
   const { flow: a, p, n, editFlow, preview: live, chooseN, audio } = m
+  const [selected, select] = useState(null)
+  const chosen = a && byId(a.variables, selected)
+  const sourceInput = useRef()
+  function remove(v) {
+    try {
+      m.editFlow((g) => changeDefinition(g, v.id, null))
+      select(null)
+    } catch (e) {
+      m.toast(e)
+    }
+  }
   const ref = useRef(),
     [camera, setCamera] = useState({ x: 0, y: 0, z: 1 }),
     [pending, setPending] = useState(null),
@@ -554,10 +588,16 @@ export function Arrangement({ m }) {
       y0 = Math.min(...nodes.map((n) => n.y))
     const width = Math.max(...nodes.map((n) => n.x + size(n)[0])) - x0,
       height = Math.max(...nodes.map((n) => n.y + size(n)[1])) - y0
-    const zoom = clamp(Math.min((w - 48) / width, (h - 100) / height, 1), 0.1, 2)
+    const adaptive = nodes.some((n) => n.music)
+    const zoom = clamp(
+      Math.min((w - (adaptive ? 130 : 48)) / width, (h - (adaptive ? 162 : 100)) / height, 1),
+      0.1,
+      2,
+    )
     setCamera({ x: (w - width * zoom) / 2 - x0 * zoom, y: 26 + (h - height * zoom) / 2 - y0 * zoom, z: zoom })
   }
   useLayoutEffect(() => {
+    select(null)
     const saved = m.views.graphs.get(a?.id)
     if (saved) setCamera(saved)
     else fit()
@@ -580,23 +620,35 @@ export function Arrangement({ m }) {
     return { x: (e.clientX - r.left - x) / z, y: (e.clientY - r.top - y) / z }
   }
   function add(type, at, sample) {
+    select(null)
+    if (type === 'input') {
+      const existing = nodes.find((n) => n.type === 'input' && n.input === sample)
+      if (existing) {
+        chooseN(existing.id)
+        return
+      }
+    }
     const id = uid(),
       node = { type, id, x: at.x, y: at.y }
+    if (type === 'input') node.input = sample
+    if (type === 'set') Object.assign(node, binding(node, a.variables[0]))
     if (type === 'play') node.sample = sample || p.samples[0]?.id
     if (type === 'loop') Object.assign(node, { name: unique('Loop', nodes), iterations: 2 })
     if (type === 'endPass') node.loop = nodes.find((x) => x.type === 'loop')?.id
     if (type === 'if')
       Object.assign(node, { input: a.variables.find((v) => v.type === 'bool')?.id, op: '==', value: true })
-    if (type === 'switch')
-      Object.assign(node, {
-        input: a.variables.find((v) => v.type === 'number')?.id,
-        cases: [{ value: 0, next: null }],
-      })
+    if (type === 'switch') {
+      const v =
+        a.variables.find((x) => x.type === 'enum') ||
+        a.variables.find((x) => ['number', 'integer'].includes(x.type))
+      Object.assign(node, binding(node, v))
+      if (v && v.type !== 'enum') node.cases.push({ value: v.default, next: null })
+    }
     // Keep blocks created from the toolbar individually selectable.
     while (nodes.some((n) => Math.abs(n.x - node.x) < 35 && Math.abs(n.y - node.y) < 35)) node.x += 42
     editFlow((g) => {
-      if (!g.nodes.length) g.start = id
-      if (pending) connect(byId(g.nodes, pending.id), pending.pin, id)
+      if (!g.start && type !== 'input') g.start = id
+      if (pending && !pending.data && type !== 'input') connect(byId(g.nodes, pending.id), pending.pin, id)
       g.nodes.push(node)
     })
     chooseN(id)
@@ -613,13 +665,84 @@ export function Arrangement({ m }) {
       (ev) => {
         const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-node]')?.dataset.node
         if (target) {
-          if (target !== node.id) editFlow((g) => connect(byId(g.nodes, node.id), pin, target))
+          if (target !== node.id && byId(nodes, target)?.type !== 'input')
+            editFlow((g) => connect(byId(g.nodes, node.id), pin, target))
           setPending(null)
         } else setMenu(point(ev))
       },
     )
   }
+  function dataWire(e, node) {
+    e.stopPropagation()
+    const v = byId(a.variables, node.input)
+    if (!v) return
+    const start = { id: node.id, data: true, ...point(e) }
+    setPending(start)
+    drag(
+      e,
+      (_, __, ev) => setPending({ ...start, ...point(ev) }),
+      (ev) => {
+        setPending(null)
+        const el = document.elementFromPoint(ev.clientX, ev.clientY)
+        const dest = byId(nodes, el?.closest('[data-node]')?.dataset.node)
+        const port =
+          el?.closest('[data-port]')?.dataset.port ||
+          (dest?.type === 'loop' ? (v.type === 'bool' ? 'exit' : 'count') : 'input')
+        const reject = () => m.toast('Connect to a compatible If, Switch, Loop or Set input')
+        if (!dest || !ports(dest).length || !canBind(dest, v)) return reject()
+        let patch
+        if (port === 'count') {
+          if (!['number', 'integer'].includes(v.type) || !countOK(v.default)) return reject()
+          patch = { iterations: { variable: v.id } }
+        } else if (port === 'exit') {
+          if (v.type !== 'bool') return reject()
+          patch = { exitIf: v.id }
+        } else if (port === 'rhs') {
+          if (byId(a.variables, dest.input)?.type !== v.type) return reject()
+          patch = { rhs: v.id }
+        } else {
+          if (dest.input === v.id) return
+          if (
+            dest.type === 'switch' &&
+            dest.cases.some((c) => c.next) &&
+            !confirm('Replace the Switch cases and their connections?')
+          )
+            return
+          patch = binding(dest, v)
+        }
+        editFlow((g) => Object.assign(byId(g.nodes, dest.id), patch))
+        select(null)
+        chooseN(dest.id)
+      },
+    )
+  }
+  function dataPath(node, x, y, key) {
+    const from = node.x + size(node)[0],
+      top = node.y + 64,
+      d = Math.max(40, Math.abs(x - from) * 0.48)
+    return (
+      <path
+        key={key}
+        className="data-wire"
+        d={`M${from} ${top} C${from + d} ${top} ${x - d} ${y} ${x} ${y}`}
+      />
+    )
+  }
+  function connections(node) {
+    if (node.type !== 'input') return null
+    return (
+      <React.Fragment key={node.id}>
+        {nodes.flatMap((dest) =>
+          ports(dest).map(([port, id, y]) =>
+            id === node.input ? dataPath(node, dest.x, dest.y + y, dest.id + port) : null,
+          ),
+        )}
+        {pending?.id === node.id && pending.data && dataPath(node, pending.x, pending.y, 'pending')}
+      </React.Fragment>
+    )
+  }
   function grab(e, node) {
+    select(null)
     e.stopPropagation()
     chooseN(node.id)
     setMenu(null)
@@ -638,6 +761,7 @@ export function Arrangement({ m }) {
     )
   }
   function pan(e) {
+    select(null)
     setMenu(null)
     setPending(null)
     chooseN(null)
@@ -647,6 +771,8 @@ export function Arrangement({ m }) {
   const trace = new Set(live?.route || [])
   const loop = byId(nodes, live?.loop)
   const limit = loop && loopLimit(loop, m.values)
+  const top = Math.min(...nodes.map((n) => n.y))
+  const bottom = Math.max(...nodes.map((n) => n.y + size(n)[1]))
   function edge(node, [pin, , to], i) {
     const active = pending?.id === node.id && pending?.pin === pin
     const target = active ? pending : byId(nodes, to)
@@ -654,7 +780,18 @@ export function Arrangement({ m }) {
     const ax = node.x + size(node)[0],
       ay = node.y + outputY(node, i),
       bx = target.x,
-      by = target.y + (active ? 0 : size(target)[1] / 2)
+      by = target.y + (active ? 0 : ports(target).length ? 20 : size(target)[1] / 2)
+    // A looping Play usually points back to its decision. Route returns
+    // around the score so they don't obscure forward connections and inputs.
+    if (!active && node.music && bx < ax) {
+      const above = ay < (top + bottom) / 2
+      const lane = above ? top - 26 : bottom + 26
+      const sign = above ? -1 : 1
+      const path = `M${ax} ${ay} q28 0 28 ${sign * 20} V${lane - sign * 18}
+        q0 ${sign * 18} -18 ${sign * 18} H${bx - 14} q-18 0 -18 ${-sign * 18}
+        V${by + sign * 20} q0 ${-sign * 20} 32 ${-sign * 20}`
+      return <path key={node.id + '-return'} d={path} className="return-wire" />
+    }
     const dx = Math.max(26, Math.abs(bx - ax) * 0.53)
     return (
       <path
@@ -672,7 +809,7 @@ export function Arrangement({ m }) {
     const variable = byId(a.variables, node.input)
     const isSwitch = node.type === 'switch' && variable
     const index = isSwitch ? switchIndex(node.cases, m.values.get(variable.id)) : -1
-    const fallback = isSwitch ? unusedCase(node.cases, variable.type) : undefined
+    const fallback = isSwitch ? availableCase(node, variable) : undefined
     const operand = node.rhs ? byId(a.variables, node.rhs)?.name : node.value
     const comparison =
       node.type === 'if' && variable && !(node.op === '==' && operand === true)
@@ -683,17 +820,41 @@ export function Arrangement({ m }) {
       <div
         key={node.id}
         data-node={node.id}
-        className={'node ' + node.type + (n?.id === node.id ? ' focused' : '') + (current ? ' playing' : '')}
+        className={
+          'node ' +
+          node.type +
+          (n?.id === node.id ? ' focused' : '') +
+          (current ? ' playing' : live?.pending?.node === node.id ? ' queued' : '')
+        }
         style={{ width: w, height: h, left: node.x, top: node.y }}
         onPointerDown={(e) => grab(e, node)}
         onDoubleClick={() => s && m.audition(s)}
       >
-        {a.start === node.id ? (
+        {ports(node).map(([port, id, y]) => (
+          <i
+            key={port}
+            title={'Connect variable · ' + port}
+            data-port={port}
+            className={'socket data-port' + (id ? ' bound' : '')}
+            style={{ top: y - 6 }}
+          />
+        ))}
+        {node.type === 'input' ? (
+          <i
+            className="socket data-port outlet bound"
+            style={{ top: 58 }}
+            title="Connect variable"
+            onPointerDown={(e) => dataWire(e, node)}
+          />
+        ) : a.start === node.id ? (
           <span className="startflag">
             <Flag />
             Start
           </span>
         ) : (
+          <i className="socket inlet" />
+        )}
+        {a.start === node.id && nodes.some((n) => n.music && n.next === node.id) && (
           <i className="socket inlet" />
         )}
         <div className="nodehead">
@@ -705,6 +866,20 @@ export function Arrangement({ m }) {
             </span>
           )}
         </div>
+        {node.type === 'input' && <BlockInput m={m} id={node.input} />}
+        {node.type === 'set' && (
+          <div className="set-body" onPointerDown={(e) => e.stopPropagation()}>
+            <span>{variable?.name || 'Choose variable'}</span>
+            {variable && (
+              <Value
+                v={variable}
+                label={'Set ' + variable.name}
+                value={node.value}
+                onChange={(value) => editFlow((g) => (byId(g.nodes, node.id).value = value))}
+              />
+            )}
+          </div>
+        )}
         {node.type === 'play' && s && (
           <div className="snippet">
             <Wave audio={audio} from={s.start} to={s.end} tick={3} color={current ? '#72dec1' : '#aca4c2'} />
@@ -717,7 +892,9 @@ export function Arrangement({ m }) {
           </div>
         )}
         {node.type === 'loop' && <LoopInfo m={m} node={node} done={trace.has(node.id + ':done')} />}
-        {node.type === 'endPass' && <div className="return">{byId(nodes, node.loop)?.name || 'Choose loop'}</div>}
+        {node.type === 'endPass' && (
+          <div className="return">{byId(nodes, node.loop)?.name || 'Choose loop'}</div>
+        )}
         {['switch', 'if'].includes(node.type) && <BlockInput m={m} id={node.input} />}
         {node.type === 'if' && node.rhs && <BlockInput m={m} id={node.rhs} />}
         {outputs(node).map(([pin, label, to], i) => (
@@ -730,12 +907,12 @@ export function Arrangement({ m }) {
               <CaseChoice
                 m={m}
                 node={node}
-                label={label}
+                label={typeof pin === 'number' ? display(variable, node.cases[pin].value) : label}
                 destination={nodeName(p, byId(nodes, to))}
                 selected={pin === 'default' ? index < 0 : index === pin}
                 value={pin === 'default' ? fallback : node.cases[i].value}
               />
-            ) : pin === 'next' ? (
+            ) : pin === 'next' && node.type === 'play' ? (
               ''
             ) : (
               label
@@ -764,17 +941,29 @@ export function Arrangement({ m }) {
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault()
+            const variable = e.dataTransfer.getData('variable')
+            if (a && byId(a.variables, variable)) return add('input', point(e), variable)
             const id = e.dataTransfer.getData('sample')
             if (a && byId(p.samples, id)) add('play', point(e), id)
           }}
         >
           <div className="world" style={{ transform: `translate(${x}px,${y}px) scale(${z})` }}>
             <svg className="wires">
+              {nodes.map(connections)}
               {nodes.flatMap((node) => outputs(node).map((out, i) => edge(node, out, i)))}
             </svg>
             {nodes.map(block)}
           </div>
           <div className="floating" onPointerDown={(e) => e.stopPropagation()}>
+            <Pick
+              label="Arrangement"
+              options={ids(p.arrangements)}
+              value={a?.id}
+              onChange={(id) => m.openNode(byId(p.arrangements, id), null)}
+            />
+            <Button tip="New arrangement" onClick={m.create}>
+              <Plus />
+            </Button>
             <Button
               tip="Add node"
               disabled={!a}
@@ -800,16 +989,18 @@ export function Arrangement({ m }) {
               className="menu"
               style={{
                 left: clamp(x + menu.x * z, 0, ref.current.clientWidth - 180),
-                top: clamp(y + menu.y * z, 0, ref.current.clientHeight - 245),
+                top: clamp(y + menu.y * z, 0, ref.current.clientHeight - 285),
               }}
               onPointerDown={(e) => e.stopPropagation()}
             >
-              {Object.entries(types).map(([key, [title, Icon]]) => (
-                <button key={key} onClick={() => add(key, menu)}>
-                  <Icon />
-                  {title}
-                </button>
-              ))}
+              {Object.entries(types)
+                .filter(([key]) => key !== 'input')
+                .map(([key, [title, Icon]]) => (
+                  <button key={key} onClick={() => add(key, menu)}>
+                    <Icon />
+                    {title}
+                  </button>
+                ))}
             </div>
           )}
           {!nodes.length && (
@@ -818,45 +1009,71 @@ export function Arrangement({ m }) {
             </div>
           )}
         </div>
-        <div className="row traytitle">
-          <h3>Bank samples</h3>
-          <small>{p.samples.length}</small>
-          <div className="grow" />
-          <small>Drag onto the graph to add a Play node</small>
-        </div>
-        <div className="banktray">
-          {p.samples.map((s) => (
-            <div
-              key={s.id}
-              draggable
-              onDragStart={(e) => e.dataTransfer.setData('sample', s.id)}
-              className="card"
-              onDoubleClick={() => m.audition(s)}
-            >
-              <div className="row">
-                {s.kind === 'loop' ? <Repeat className="mint" /> : <Waveform />}
-                <strong>{sampleName(s)}</strong>
-                <small>{((s.end - s.start) / audio.rate).toFixed(1)} s</small>
-              </div>
-              <button onClick={() => m.audition(s)} title={'Audition ' + sampleName(s)}>
-                <Play weight="fill" />
-                <Wave
-                  audio={audio}
-                  from={s.start}
-                  to={s.end}
-                  tick={3}
-                  color={s.kind === 'loop' ? '#65ddbb' : '#afa4cb'}
-                />
+        <div className="trays">
+          <div className="sample-tray">
+            <div className="row traytitle">
+              <h3>Bank samples</h3>
+              <small>{p.samples.length}</small>
+              <div className="grow" />
+              <button className="textbtn" onClick={() => sourceInput.current.click()}>
+                <Plus />
+                Add audio
               </button>
+              <input
+                type="file"
+                hidden
+                ref={sourceInput}
+                accept=".adx,.wav"
+                onChange={(e) => {
+                  m.append(e.target.files[0])
+                  e.target.value = ''
+                }}
+              />
             </div>
-          ))}
+            <div className="banktray">
+              {p.samples.map((s) => (
+                <div
+                  key={s.id}
+                  draggable
+                  onDragStart={(e) => e.dataTransfer.setData('sample', s.id)}
+                  className="card"
+                  onDoubleClick={() => m.audition(s)}
+                >
+                  <div className="row">
+                    {s.kind === 'loop' ? <Repeat className="mint" /> : <Waveform />}
+                    <strong>{sampleName(s)}</strong>
+                    <small>{((s.end - s.start) / audio.rate).toFixed(1)} s</small>
+                  </div>
+                  <button onClick={() => m.audition(s)} title={'Audition ' + sampleName(s)}>
+                    <Play weight="fill" />
+                    <Wave
+                      audio={audio}
+                      from={s.start}
+                      to={s.end}
+                      tick={3}
+                      color={s.kind === 'loop' ? '#65ddbb' : '#afa4cb'}
+                    />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+          <VariableTray
+            m={m}
+            selected={selected}
+            select={(id) => {
+              chooseN(null)
+              select(id)
+            }}
+            remove={remove}
+          />
         </div>
         <div className="trace row">
           <ClockCounterClockwise />
           Playback
           {live?.flow && (
             <>
-              {live.history.slice(-3).map((s, i) => (
+              {live.history.slice(live.pending ? -1 : -3).map((s, i) => (
                 <React.Fragment key={i}>
                   <CaretRight />
                   <span>{sampleName(s)}</span>
@@ -865,12 +1082,26 @@ export function Arrangement({ m }) {
               <Equalizer className="mint" />
               {live.sample && (
                 <>
-                  <progress max={live.sample.end - live.sample.start} value={live.cursor - live.sample.start} />
+                  <input
+                    type="range"
+                    className="scrubber"
+                    aria-label="Seek playing clip"
+                    min={0}
+                    max={live.clipEnd - live.clipStart - 1}
+                    value={Math.min(live.cursor, live.clipEnd - 1) - live.clipStart}
+                    onChange={(e) => m.seek(+e.target.value, true)}
+                  />
                   <span>
-                    {((live.cursor - live.sample.start) / audio.rate).toFixed(1)} /{' '}
-                    {((live.sample.end - live.sample.start) / audio.rate).toFixed(1)} s
+                    {((live.cursor - live.clipStart) / audio.rate).toFixed(1)} /{' '}
+                    {((live.clipEnd - live.clipStart) / audio.rate).toFixed(1)} s
                   </span>
                 </>
+              )}
+              {live.pending && (
+                <span className="accent pending">
+                  Pending {live.pending.sample ? sampleName(live.pending.sample) : 'End'} ·{' '}
+                  {live.pending.timing} · {live.pending.seconds.toFixed(2)} s
+                </span>
               )}
               {live.loop && (
                 <span className="accent">
@@ -882,9 +1113,12 @@ export function Arrangement({ m }) {
           )}
         </div>
       </div>
-      <aside>
-        <Properties m={m} />
-        {a && <Variables key={a.id} m={m} />}
+      <aside key={selected ?? n?.id ?? a?.id}>
+        {a && (selected === '' || chosen) ? (
+          <VariableEditor m={m} existing={chosen} remove={remove} close={() => select(null)} />
+        ) : (
+          <Properties m={m} />
+        )}
       </aside>
     </div>
   )

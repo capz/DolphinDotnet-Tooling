@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory() as data, sync_playwright() as pw:
         downloaded.value.save_as(folder / name)
 
     def open_files(*names):
-        page.locator('input[type=file]').set_input_files([folder / name for name in names])
+        page.locator('input[type=file]').first.set_input_files([folder / name for name in names])
 
     assert page.title() == 'Echo'
     open_files('tone.adx')
@@ -205,7 +205,9 @@ with tempfile.TemporaryDirectory() as data, sync_playwright() as pw:
     click('Add case')
     expect(default).to_be_disabled()
     expect(switch.get_by_role('radio', name='false')).to_be_checked()
+    click('festival Boolean')
     page.get_by_label('Default festival', exact=True).select_option('true')
+    click('Apply changes')
     expect(festival).not_to_be_checked()
     click('Reset live values')
     expect(festival).to_be_checked()

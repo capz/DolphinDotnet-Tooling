@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { MagnifyingGlassMinus, MagnifyingGlassPlus, CornersOut, Minus, Plus } from '@phosphor-icons/react'
 import { countOK, numberOK } from './model.js'
 import './LiveControls.css'
+import { lastFrame, parsePosition } from './timeline.js'
 
 export function Button({ tip, children, ...props }) {
   return (
@@ -18,7 +19,8 @@ export function Field({ value, onChange, label, type = 'text', ...props }) {
   }, [value])
   function commit() {
     const v = type === 'number' ? Number(draft) : draft.trim()
-    if (String(v) !== String(value) && draft !== '' && (!(type === 'number') || Number.isFinite(v))) onChange(v)
+    if (String(v) !== String(value) && draft !== '' && (!(type === 'number') || Number.isFinite(v)))
+      onChange(v)
     else if (draft === '' && props.placeholder === 'Optional') onChange('')
     set(String(value ?? ''))
   }
@@ -110,9 +112,9 @@ export function LiveToggle({ name, value, onChange }) {
   )
 }
 
-export function LiveNumber({ name, value, onChange, count }) {
+export function LiveNumber({ name, value, onChange, count, validate = numberOK }) {
   const [draft, setDraft] = useState(null)
-  const valid = count ? countOK : numberOK
+  const valid = (v) => validate(v) && (!count || countOK(v))
   const text = draft ?? String(value)
   const accept = (s) => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s) && valid(Number(s))
   const timer = useRef()
@@ -215,7 +217,64 @@ export function Zoom({ adjust, fit, zoom }) {
   )
 }
 export function time(t) {
-  return Math.floor(t / 60) + ':' + (t % 60).toFixed(3).padStart(6, '0')
+  const ms = Math.round(t * 1000)
+  return Math.floor(ms / 60000) + ':' + ((ms % 60000) / 1000).toFixed(3).padStart(6, '0')
+}
+export function SeekControls({ m }) {
+  const { preview, audio, seek, toast } = m
+  const [draft, setDraft] = useState(null)
+  const frame = preview?.frame ?? 0
+  const start = preview?.start ?? 0
+  const end = preview?.duration ? preview.duration - 1 : (preview?.horizon ?? 1)
+  const title = 'Enter minutes:seconds, seconds or a frame number ending in f'
+  function jump(e) {
+    if (e.key === 'Escape') e.currentTarget.blur()
+    if (e.key !== 'Enter') return
+    const target = parsePosition(e.currentTarget.value, audio.rate)
+    if (
+      !Number.isInteger(target) ||
+      target < start ||
+      target > lastFrame ||
+      (preview.duration && target > end)
+    ) {
+      toast('Choose a position inside playback, such as 0:01.250 or 100f')
+      e.currentTarget.select()
+      return
+    }
+    seek(target)
+    e.currentTarget.blur()
+  }
+  return (
+    <>
+      <input
+        className="scrubber"
+        type="range"
+        min={start}
+        max={end}
+        step={1}
+        value={frame}
+        aria-label={preview?.flow ? 'Seek arrangement' : 'Seek sample'}
+        aria-valuetext={time(preview?.time || 0)}
+        disabled={!preview}
+        onChange={(e) => seek(+e.target.value)}
+      />
+      <input
+        className="timecode"
+        type="text"
+        aria-label="Jump to time"
+        title={title}
+        value={draft ?? time(preview?.time || 0)}
+        disabled={!preview}
+        onFocus={(e) => {
+          setDraft(e.target.value)
+          e.target.select()
+        }}
+        onBlur={() => setDraft(null)}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={jump}
+      />
+    </>
+  )
 }
 export function Wave({ audio, from, to, color = '#afa4cb', tick = 1, highlight }) {
   const ref = useRef()

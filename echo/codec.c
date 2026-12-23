@@ -39,10 +39,11 @@ API(decode) unsigned decode(uint8_t *out) {
 }
 
 static SoundBankData *bank;
-static BankPlayer *player;
+static BankPlayer *player, *spare;
 API(open_bank) int open_bank(uint8_t *bytes, unsigned length, int index) {
   free(player);
-  player = NULL;
+  free(spare);
+  player = spare = NULL;
   sb_free(bank);
   bank = sb_parse(bytes, length, 16 * 1024 * 1024);
   if (!bank)
@@ -58,10 +59,15 @@ API(open_bank) int open_bank(uint8_t *bytes, unsigned length, int index) {
   if (index < 0)
     return 1;
   player = sb_player(bank, (unsigned)index, true);
-  return player != NULL;
+  if (bank->pcm)
+    spare = sb_player(bank, (unsigned)index, true);
+  return player && (!bank->pcm || spare);
 }
 API(set_input) int set_input(unsigned id, unsigned type, float value) {
   return sb_set(player, id, type, value);
+}
+API(input_value) float input_value(unsigned id) {
+  return player && id < sb_word(player->graph, 5) ? player->values[id] : 0;
 }
 API(info) unsigned info(unsigned kind) {
   if (!player)
@@ -87,10 +93,121 @@ API(info) unsigned info(unsigned kind) {
     if (player->top)
       player->loops[player->top - 1 - player->first].exit = 1;
     return 0;
+  case 8:
+    return player->pending ? player->pending - player->first : 0;
+  case 9:
+    return player->pending ? player->due - player->clock : 0;
+  case 10:
+    return player->error;
+  case 11:
+    return player->active.start;
+  case 12:
+    return player->active.end;
   default:
     return 0;
   }
 }
 API(render) unsigned render(uint8_t *out, unsigned frames) {
   return player ? sb_render(player, out, frames) : 0;
+}
+
+// Echo previews decoded PCM. Rebuild a seek on a spare player so even a
+// failed jump leaves the audible player's cursor and control state intact.
+API(swap_preview) void swap_preview(int reset) {
+  BankPlayer *tmp = player;
+  player = spare;
+  spare = tmp;
+  if (reset) {
+    sb_rewind(player);
+    sb_defaults(player);
+  }
+}
+
+// Resolve the next audible frame without consuming it (including on pause).
+static bool prepare_frame(BankPlayer *s, unsigned *fuel) {
+  BankStream *v = &s->active;
+  if (v->position == v->end) {
+    if (s->music)
+      v->position = v->repeat;
+    else if (!sb_advance(s, fuel))
+      return false;
+  }
+  if (s->music && s->dirty && !s->fade)
+    sb_schedule(s, fuel);
+  if (s->pending && s->clock >= s->due && !sb_commit(s))
+    return false;
+  s->position = v->position;
+  return true;
+}
+API(prepare_preview) int prepare_preview(void) {
+  unsigned fuel = 4096;
+  return prepare_frame(player, &fuel);
+}
+
+// No decoder state is needed between PCM frames. Jump across entire spans
+// between VM events, including any number of passes of an adaptive loop.
+static void skip_pcm(BankStream *v, unsigned n) {
+  unsigned rest = v->end - v->position;
+  if (n <= rest)
+    v->position += n;
+  else
+    v->position = v->repeat + (n - rest) % (v->end - v->repeat);
+}
+static int skip_pcm_frames(BankPlayer *s, unsigned frames) {
+  unsigned fuel = 4096;
+  if (!s || !s->bank->pcm || frames > INT_MAX)
+    return -1;
+  unsigned left = frames;
+  while (left && prepare_frame(s, &fuel)) {
+    unsigned n = left;
+    if (!s->music && n > s->active.end - s->active.position)
+      n = s->active.end - s->active.position;
+    if (s->pending && n > s->due - s->clock)
+      n = (unsigned)(s->due - s->clock);
+    if (s->fade) {
+      if (n > s->fade - s->mixed)
+        n = s->fade - s->mixed;
+      skip_pcm(&s->tail, n);
+      s->mixed += n;
+      if (s->mixed == s->fade)
+        s->fade = 0;
+    }
+    skip_pcm(&s->active, n);
+    s->position = s->active.position;
+    s->clock += n;
+    left -= n;
+  }
+  return !fuel || s->error ? -1 : (int)(frames - left);
+}
+
+API(skip_frames) int skip_frames(unsigned frames) {
+  return skip_pcm_frames(player, frames);
+}
+
+// Measure only the remaining path after a gesture. The spare owns storage
+// for the same graph, so this needs neither allocation nor a history replay.
+API(remaining_frames) int remaining_frames(unsigned limit) {
+  if (!player || !spare)
+    return -1;
+  BankLoop *loops = spare->loops;
+  volatile float *values = spare->values;
+  *spare = *player;
+  spare->output.context = spare;
+  spare->loops = loops;
+  spare->values = values;
+  memcpy(loops, player->loops, sb_word(player->graph, 2) * sizeof(*loops));
+  for (unsigned i = 0; i < sb_word(player->graph, 5); i++)
+    values[i] = player->values[i];
+  return skip_pcm_frames(spare, limit);
+}
+
+API(scrub_clip) int scrub_clip(unsigned offset) {
+  BankPlayer *s = player;
+  if (!s || !s->bank->pcm || !s->current || offset >= s->active.end - s->active.start)
+    return 0;
+  s->position = s->active.position = s->active.start + offset;
+  s->fade = 0;
+  if (s->pending)
+    s->due = sb_boundary(s);
+  return 1;
 }
