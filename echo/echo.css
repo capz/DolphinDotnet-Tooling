@@ -207,9 +207,10 @@ header {
 .card strong,
 .pin,
 .nodehead b,
-.inputname,
-.loopdata b,
-.var span {
+.node-subtitle,
+.live-row > span,
+.case-choice span,
+.case-choice small {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -376,11 +377,50 @@ button.toggle:hover:not(:disabled) {
   height: 30px;
 }
 .var {
-  min-height: 51px;
+  min-height: 46px;
   border-bottom: 1px solid #383843;
+  gap: 7px;
+}
+.var input:not([type='range']),
+.var select {
+  border-color: transparent;
+  background: transparent;
+  padding: 4px;
+  text-overflow: ellipsis;
+}
+.var input[type='number'],
+.var select {
+  width: 35%;
+  color: var(--pale);
+  text-align: right;
+  appearance: none;
+}
+.var input:hover,
+.var select:hover,
+.var input:focus,
+.var select:focus {
+  background: var(--input);
+  border-color: var(--outline);
 }
 .var button:has(svg) {
   padding: 3px;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .var {
+    position: relative;
+  }
+  .var button {
+    position: absolute;
+    left: -4px;
+  }
+  .var:is(:hover, :focus-within) > svg {
+    visibility: hidden;
+  }
+  .var:not(:hover, :focus-within) button {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 .output label {
   min-width: 56px;
@@ -700,6 +740,15 @@ tbody tr:hover {
   align-items: center;
   justify-content: space-between;
   pointer-events: none;
+  gap: 12px;
+}
+.reset-live {
+  margin-right: auto;
+  font-size: 14px;
+  padding: 8px 13px;
+  background: #2e293b;
+  color: var(--pale);
+  border-radius: 20px;
 }
 .floating > * {
   pointer-events: auto;
@@ -747,6 +796,11 @@ tbody tr:hover {
   cursor: move;
   touch-action: none;
 }
+.node.loop,
+.node.switch,
+.node.if {
+  border-radius: 14px;
+}
 .node.focused {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px #443959;
@@ -770,10 +824,10 @@ tbody tr:hover {
 .nodehead b {
   font-weight: 600;
 }
-.node.if svg {
+.node.if .nodehead svg {
   color: #efbb72;
 }
-.node.switch svg {
+.node.switch .nodehead svg {
   color: #89bff8;
 }
 .node.playing svg {
@@ -842,23 +896,117 @@ tbody tr:hover {
   height: 39px;
   margin: 0 13px;
 }
-.loopdata,
-.inputname {
-  display: grid;
-  gap: 10px;
-  padding: 11px 13px;
-  font-size: 15px;
+.node-subtitle {
+  margin-left: auto;
+  color: var(--pale);
+  font-size: 14px;
+  font-weight: 500;
 }
-.loopdata span,
+.live-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: 38px;
+  margin: 9px 10px 0;
+  font-size: 14px;
+  font-weight: 510;
+}
+.live-row > span {
+  min-width: 0;
+}
+.node.if::after,
+.node.loop::after {
+  content: '';
+  position: absolute;
+  bottom: 79px;
+  inset-inline: 11px;
+  border-top: 1px solid var(--line);
+}
+.node.loop::after {
+  bottom: 80px;
+}
+.loopdata {
+  position: absolute;
+  left: 13px;
+  bottom: 31px;
+  display: grid;
+  width: 112px;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--pale);
+  font-variant-numeric: tabular-nums;
+}
+.loopdata span {
+  white-space: nowrap;
+}
+.node .pin.branch {
+  left: 6px;
+  padding: 0 6px 0 0;
+}
+.case-choice {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 11px 0 8px;
+  border-radius: 10px;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.case-choice:hover {
+  background: #ffffff10;
+}
+.case-choice small {
+  margin-left: auto;
+  font-size: 13px;
+}
+.case-choice span {
+  flex-shrink: 0;
+  max-width: 58%;
+}
+.case-choice input[type='radio'] {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1.6px solid #898998;
+  border-radius: 50%;
+  background: transparent;
+  cursor: inherit;
+}
+.case-choice:has(:checked) {
+  background: #483a60;
+  color: #f2e7ff;
+  font-weight: 560;
+}
+.case-choice:has(:checked) small {
+  color: inherit;
+}
+.case-choice input:checked {
+  border: 2px solid #c5a5ff;
+}
+.case-choice input:checked::after {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #c5a5ff;
+}
+.case-choice:has(:disabled) {
+  opacity: 0.53;
+  cursor: default;
+}
 .return {
   color: var(--pale);
   font-size: 14px;
-}
-.loopdata b,
-.inputname {
-  max-width: 95px;
-}
-.return {
   text-align: center;
   padding: 6px;
 }

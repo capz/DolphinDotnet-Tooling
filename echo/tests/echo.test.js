@@ -5,7 +5,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { engine, formats } from '../engine.js'
-import { imported, markersFromJSON, validate, routeTo, checkDraft } from '../model.js'
+import { imported, markersFromJSON, validate, routeTo, checkDraft, switchIndex, unusedCase } from '../model.js'
+import { positionBankNodes, size, outputY } from '../graph.js'
 import { compileBank, readBank } from '../bank.js'
 import { importArchive } from '../cri.js'
 import { adxBytes, atmBytes, dspBytes, rawStereoDsp, readAtm, readWave, waveBytes, convert } from '../formats.js'
@@ -34,6 +35,34 @@ function player(bytes, channels) {
     },
   }
 }
+
+test('Switch preview and branch choices agree at SDK precision, including unreachable Default', () => {
+  const cases = [{ value: 1.00000001 }, { value: 0 }, { value: -1 }, { value: 0.1 }]
+  assert.equal(switchIndex(cases, 1), 0)
+  assert.equal(switchIndex(cases, Math.fround(0.1)), 3)
+  assert.equal(switchIndex(cases, 0.9), -1)
+  assert.equal(unusedCase(cases, 'number'), 2)
+  assert.equal(unusedCase([{ value: 1 }], 'number'), 0)
+  assert.equal(unusedCase([{ value: true }], 'bool'), false)
+  assert.equal(unusedCase([{ value: false }], 'bool'), true)
+  assert.equal(unusedCase([{ value: true }, { value: false }], 'bool'), undefined)
+})
+
+test('Auto-positioned banks leave room for every live input and Switch output', () => {
+  const nodes = [
+    { type: 'loop', iterations: { variable: 'passes' }, exitIf: 'leaving' },
+    { type: 'if', rhs: 'other' },
+    { type: 'switch', cases: Array.from({ length: 8 }, (_, value) => ({ value })) },
+    { type: 'play' },
+    { type: 'endPass' },
+    { type: 'end' },
+  ]
+  positionBankNodes(nodes)
+  for (const n of nodes.slice(0, 5)) assert.ok(n.y + size(n)[1] < nodes[5].y)
+  assert.ok(outputY(nodes[2], 8) < size(nodes[2])[1])
+  assert.ok(outputY(nodes[0], 0) > outputY({ type: 'loop', iterations: 3 }, 0))
+  assert.ok(outputY(nodes[1], 0) > outputY({ type: 'if' }, 0))
+})
 
 test('GameCube fixture readers, live If and Switch, count changes and SDK round trips', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'echo-'))

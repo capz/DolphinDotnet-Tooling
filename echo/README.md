@@ -29,7 +29,13 @@ Use **+** beside the arrangement picker to add a flow. Click the canvas to edit 
 | End pass | Complete the innermost loop’s pass. Repeat or take Done after a requested exit, a true exit variable or the final pass. |
 | End | Finish this arrangement. |
 
-Use **Defaults** for exported starting values and **Live preview** to test a running instance. Changes apply at the next relevant decision. A new total preserves completed passes. **Exit loop** waits for End pass, so Done can play an outro. **Stop** ends immediately. **Space** plays or pauses. Preview runs the SDK renderer compiled to WebAssembly using decoded PCM. Reopen an exported bank to hear the encoded audio.
+Add variables and edit their saved names and starting values under **Variable defaults**. Link them to blocks in the inspector. Use the controls on the blocks to try different paths before or during playback. Live changes stay out of the saved project and exported bank. **Reset live values** restores the saved defaults across the arrangement.
+
+- Use **On** and **Off** to change a Boolean. For numbers, type a value, press the arrow keys or hold **−** or **+**. Each valid edit updates all blocks sharing the variable immediately. A loop count must be a whole number from 0 to 16,777,215.
+- Select a **Switch** row to set its input. Lavender shows the selection. Mint shows the route already taken by the playing sample. The next time playback reaches the block it checks the input again.
+- **Default** picks the first unused whole number starting at zero, or the remaining Boolean value. It is unavailable when both Boolean values have cases. You can also type any unmatched number. A case that would set an invalid loop count is disabled.
+
+Changing the loop total preserves completed passes. The countdown includes the current pass. **Exit loop** or a true exit variable takes Done at the end of the pass, so an outro can play. **Stop** ends immediately. **Space** plays or pauses when the canvas has focus. Preview runs the SDK renderer compiled to WebAssembly using decoded PCM. Reopen an exported bank to hear the encoded audio.
 
 ## Import and export
 

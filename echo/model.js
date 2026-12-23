@@ -103,6 +103,21 @@ export function connect(node, key, target) {
   if (typeof key === 'number') node.cases[key].next = target
   else node[key] = target
 }
+
+// Echo and the SDK compare Switch inputs as single-precision numbers.
+export function switchIndex(cases, value) {
+  const input = Math.fround(value)
+  return cases.findIndex((c) => Math.fround(c.value) === input)
+}
+
+export function unusedCase(cases, type) {
+  const used = new Set(cases.map((c) => Math.fround(c.value)))
+  if (type === 'bool') return [true, false].find((v) => !used.has(Number(v)))
+  let value = 0
+  while (used.has(value)) value++
+  return value
+}
+
 // Highlight the current input route, including decisions with a shared Play
 // destination. Stop tracing at an earlier Play if a variable has since changed.
 export function routeTo(flow, target, values) {
@@ -121,7 +136,7 @@ export function routeTo(flow, target, values) {
       const take = [x === y, x !== y, x < y, x <= y, x > y, x >= y][positions.indexOf(node.op)]
       links = [links[take ? 0 : 1]]
     } else if (node.type === 'switch') {
-      const index = node.cases.findIndex((c) => Math.fround(c.value) === x)
+      const index = switchIndex(node.cases, x)
       links = [links.at(index)]
     }
     for (const [pin, , to] of links) queue.push([to, [...path, id + ':' + pin]])

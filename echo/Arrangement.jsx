@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useLayoutEffect } from 'react'
+import React, { useRef, useState, useLayoutEffect } from 'react'
 import {
   Play,
   Flag,
@@ -18,11 +18,36 @@ import {
   ToggleRight,
   Copy,
   CaretRight,
-  ArrowLineRight,
   X,
 } from '@phosphor-icons/react'
-import { outputs, connect, byId, positions, play, uid, sampleName, unique, countOK, numberOK } from './model.js'
-import { Button, Field, Pick, Toggle, NumberBox, Wave, Zoom, clamp, drag, Seg } from './Controls.jsx'
+import {
+  outputs,
+  connect,
+  byId,
+  positions,
+  uid,
+  sampleName,
+  unique,
+  countOK,
+  numberOK,
+  switchIndex,
+  unusedCase,
+} from './model.js'
+import {
+  Button,
+  Field,
+  Pick,
+  Toggle,
+  NumberBox,
+  LiveNumber,
+  LiveToggle,
+  Wave,
+  Zoom,
+  clamp,
+  drag,
+  Seg,
+} from './Controls.jsx'
+import { size, outputY } from './graph.js'
 
 const types = {
   play: ['Play', Play],
@@ -32,26 +57,12 @@ const types = {
   endPass: ['End pass', ArrowUDownLeft],
   end: ['End', Stop],
 }
-const size = (n) =>
-  ({
-    play: [152, 87],
-    loop: [180, 185],
-    if: [155, 131],
-    switch: [162, 100 + 40 * (n.cases?.length || 0)],
-    endPass: [116, 76],
-    end: [97, 42],
-  })[n.type]
-function outputY(n, i) {
-  return { play: 44, loop: i ? 158 : 51, if: i ? 105 : 62, switch: 76 + 40 * i }[n.type]
-}
 const ids = (items) => items.map((x) => [x.id, x.name])
 const names = (items) => items.map((x) => [x.id, sampleName(x)])
 
 function Variables({ m }) {
-  const { flow: a, editFlow, live, values, setLive } = m
-  const [mode, setMode] = useState('Live preview'),
-    [adding, setAdding] = useState(null)
-  const liveMode = mode === 'Live preview'
+  const { flow: a, editFlow } = m
+  const [adding, setAdding] = useState(null)
   function commit() {
     if (!adding.name.trim() || a.variables.some((v) => v.name === adding.name))
       return m.toast('Use a unique variable name')
@@ -59,13 +70,9 @@ function Variables({ m }) {
     setAdding(null)
   }
   function update(v, x) {
-    if (
-      v.type === 'number' &&
-      (!numberOK(x) || (a.nodes.some((n) => n.iterations?.variable === v.id) && !countOK(x)))
-    )
-      return m.toast('Use a nonnegative whole count')
-    if (liveMode) setLive({ ...live, [v.id]: x })
-    else editFlow((g) => (byId(g.variables, v.id).default = x))
+    if (v.type === 'number' && !numberOK(x)) return m.toast('Use a finite number in single-precision range')
+    if (m.countIds.has(v.id) && !countOK(x)) return m.toast('Use a whole count from 0 to 16777215')
+    editFlow((g) => (byId(g.variables, v.id).default = x))
   }
   function remove(v) {
     if (a.nodes.some((n) => [n.input, n.rhs, n.exitIf, n.iterations?.variable].includes(v.id)))
@@ -75,7 +82,7 @@ function Variables({ m }) {
   return (
     <section className="variables">
       <div className="row spread">
-        <h3>Variables</h3>
+        <h3>Variable defaults</h3>
         <Button
           tip="Add variable"
           onClick={() => setAdding({ name: unique('Variable', a.variables), type: 'bool' })}
@@ -103,43 +110,124 @@ function Variables({ m }) {
           </div>
         </>
       )}
-      <Seg value={mode} options={['Defaults', 'Live preview']} onChange={setMode} />
       <div>
-        {a.variables.map((v, i) => {
-          const value = liveMode ? values[i] : v.default
-          return (
-            <div key={v.id} className="row var">
-              {v.type === 'bool' ? <ToggleRight className="amber" /> : <Hash className="blue" />}
-              {liveMode ? (
-                <span className="grow">{v.name}</span>
-              ) : (
-                <Field
-                  label="Variable name"
-                  value={v.name}
-                  onChange={(name) => editFlow((g) => (byId(g.variables, v.id).name = name))}
-                />
-              )}
-              {v.type === 'bool' ? (
-                <Toggle label={v.name} value={value} onChange={(x) => update(v, x)} />
-              ) : (
-                <NumberBox value={value} label={v.name} onChange={(x) => update(v, x)} />
-              )}
-              {!liveMode && (
-                <Button tip="Remove variable" onClick={() => remove(v)}>
-                  <Trash />
-                </Button>
-              )}
-            </div>
-          )
-        })}
+        {a.variables.map((v) => (
+          <div key={v.id} className="row var">
+            {v.type === 'bool' ? <ToggleRight className="amber" /> : <Hash className="blue" />}
+            <Field
+              className="grow"
+              label="Variable name"
+              title={v.name}
+              value={v.name}
+              onChange={(name) => editFlow((g) => (byId(g.variables, v.id).name = name))}
+            />
+            {v.type === 'bool' ? (
+              <Pick
+                label={'Default ' + v.name}
+                value={String(v.default)}
+                options={[
+                  ['true', 'True'],
+                  ['false', 'False'],
+                ]}
+                onChange={(x) => update(v, x === 'true')}
+              />
+            ) : (
+              <Field
+                label={'Default ' + v.name}
+                type="number"
+                step="any"
+                value={v.default}
+                onChange={(x) => update(v, x)}
+              />
+            )}
+            <Button tip="Remove variable" onClick={() => remove(v)}>
+              <Trash />
+            </Button>
+          </div>
+        ))}
       </div>
-      {liveMode && (
-        <button className="textbtn" onClick={() => setLive({})}>
-          <ArrowCounterClockwise />
-          Reset to defaults
-        </button>
-      )}
     </section>
+  )
+}
+
+function nodeName(p, node) {
+  if (!node) return 'Connect…'
+  const sample = byId(p.samples, node.sample)
+  return node.name || (sample ? sampleName(sample) : types[node.type][0])
+}
+
+function BlockInput({ m, id }) {
+  const variable = byId(m.flow.variables, id)
+  if (!variable) return <div className="live-row">Choose input</div>
+  const { name, type } = variable
+  const props = { name, value: m.values.get(id), onChange: (value) => m.setLive(id, value) }
+  return (
+    <div className="live-row">
+      <span title={name}>{name}</span>
+      {type === 'bool' ? (
+        <LiveToggle key={id} {...props} />
+      ) : (
+        <LiveNumber key={id} {...props} count={m.countIds.has(id)} />
+      )}
+    </div>
+  )
+}
+
+function loopLimit(node, values) {
+  const it = node.iterations
+  if (it?.variable != null) return values.get(it.variable)
+  return it?.infinite ? -1 : it
+}
+
+function LoopInfo({ m, node, done }) {
+  const it = node.iterations
+  const live = m.preview?.loop === node.id ? m.preview : null
+  const limit = loopLimit(node, m.values)
+  let text
+  if (done) text = 'Complete'
+  else if (live && (m.values.get(node.exitIf) || (limit >= 0 && limit <= live.completed + 1))) text = 'Final pass'
+  else if (limit == null) text = 'Choose count'
+  else if (limit < 0) text = 'Infinite'
+  else if (live) {
+    const remaining = limit - live.completed
+    text = remaining + (remaining > 9999 ? ' left' : ' passes left')
+  } else text = limit + (limit === 1 ? ' pass' : ' passes')
+  return (
+    <>
+      {it?.variable != null && <BlockInput m={m} id={it.variable} />}
+      {node.exitIf && <BlockInput m={m} id={node.exitIf} />}
+      <div className="loopdata">
+        <span>{text}</span>
+        {done ? (
+          <progress value={1} max={1} />
+        ) : (
+          live && limit > 0 && <progress value={live.completed + 1} max={limit} />
+        )}
+      </div>
+    </>
+  )
+}
+
+function CaseChoice({ m, node, label, destination, selected, value }) {
+  const invalidCount = m.countIds.has(node.input) && !countOK(value)
+  const disabled = value === undefined || invalidCount
+  const title = invalidCount
+    ? 'A loop count must be a whole number from 0 to 16777215'
+    : disabled
+      ? 'Both Boolean values have cases'
+      : label + ' · ' + destination
+  return (
+    <label className="case-choice" title={title} onPointerDown={(e) => e.stopPropagation()}>
+      <input
+        type="radio"
+        name={'branch-' + node.id}
+        checked={selected}
+        disabled={disabled}
+        onChange={() => m.setLive(node.input, value)}
+      />
+      <span>{label}</span>
+      <small>{destination}</small>
+    </label>
   )
 }
 
@@ -177,10 +265,7 @@ function Properties({ m }) {
     booleans = a.variables.filter((v) => v.type === 'bool'),
     numbers = a.variables.filter((v) => v.type === 'number')
   const it = n.iterations
-  const nodeOptions = a.nodes.map((x, i) => [
-    x.id,
-    i + 1 + ' · ' + (x.name || sampleName(byId(p.samples, x.sample) || { name: types[x.type][0] })),
-  ])
+  const nodeOptions = a.nodes.map((x, i) => [x.id, i + 1 + ' · ' + nodeName(p, x)])
   const target = ([pin, label, to]) => (
     <div key={pin} className="row output">
       <label>{label}</label>
@@ -425,7 +510,7 @@ function Properties({ m }) {
                       cases: [
                         ...n.cases,
                         {
-                          value: variable.type === 'bool' ? !n.cases.some((x) => x.value) : n.cases.length,
+                          value: unusedCase(n.cases, variable.type),
                           next: null,
                         },
                       ],
@@ -560,6 +645,8 @@ export function Arrangement({ m }) {
   }
   // Color the route actually taken by the VM when a decision was rendered.
   const trace = new Set(live?.route || [])
+  const loop = byId(nodes, live?.loop)
+  const limit = loop && loopLimit(loop, m.values)
   function edge(node, [pin, , to], i) {
     const active = pending?.id === node.id && pending?.pin === pin
     const target = active ? pending : byId(nodes, to)
@@ -581,19 +668,17 @@ export function Arrangement({ m }) {
     const [w, h] = size(node),
       [title, Icon] = types[node.type],
       s = byId(p.samples, node.sample)
-    const current = live?.flow === a.id && live.node === node.id,
-      active = live?.loop === node.id
+    const current = live?.flow === a.id && live.node === node.id
     const variable = byId(a.variables, node.input)
-    const it = node.iterations
-    const count = active
-      ? live.limit < 0
-        ? 'Infinite'
-        : Math.max(0, live.limit - live.completed) + ' passes left'
-      : it?.infinite
-        ? 'Infinite'
-        : it?.variable != null
-          ? byId(a.variables, it.variable)?.name || 'Choose count'
-          : it + ' passes'
+    const isSwitch = node.type === 'switch' && variable
+    const index = isSwitch ? switchIndex(node.cases, m.values.get(variable.id)) : -1
+    const fallback = isSwitch ? unusedCase(node.cases, variable.type) : undefined
+    const operand = node.rhs ? byId(a.variables, node.rhs)?.name : node.value
+    const comparison =
+      node.type === 'if' && variable && !(node.op === '==' && operand === true)
+        ? node.op + ' ' + (operand ?? '…')
+        : ''
+    const subtitle = node.type === 'loop' ? node.name : comparison
     return (
       <div
         key={node.id}
@@ -614,6 +699,11 @@ export function Arrangement({ m }) {
         <div className="nodehead">
           {current ? <Equalizer /> : <Icon />}
           <b>{node.type === 'play' ? (s ? sampleName(s) : 'Select…') : title}</b>
+          {subtitle && (
+            <span className="node-subtitle" title={comparison ? variable.name + ' ' + comparison : subtitle}>
+              {subtitle}
+            </span>
+          )}
         </div>
         {node.type === 'play' && s && (
           <div className="snippet">
@@ -626,26 +716,30 @@ export function Arrangement({ m }) {
             )}
           </div>
         )}
-        {node.type === 'loop' && (
-          <div className="loopdata">
-            <b>{node.name}</b>
-            <span>{count}</span>
-            {active && live.limit > 0 && <progress value={live.completed + 1} max={live.limit} />}
-          </div>
-        )}
+        {node.type === 'loop' && <LoopInfo m={m} node={node} done={trace.has(node.id + ':done')} />}
         {node.type === 'endPass' && <div className="return">{byId(nodes, node.loop)?.name || 'Choose loop'}</div>}
-        {['switch', 'if'].includes(node.type) && (
-          <div title={variable?.name} className="inputname">
-            {variable?.name || 'Input'}
-          </div>
-        )}
-        {outputs(node).map(([pin, label], i) => (
+        {['switch', 'if'].includes(node.type) && <BlockInput m={m} id={node.input} />}
+        {node.type === 'if' && node.rhs && <BlockInput m={m} id={node.rhs} />}
+        {outputs(node).map(([pin, label, to], i) => (
           <span
             key={pin}
-            className={'pin ' + (trace.has(node.id + ':' + pin) ? 'mint' : '')}
+            className={'pin ' + (trace.has(node.id + ':' + pin) ? 'mint' : '') + (isSwitch ? ' branch' : '')}
             style={{ top: outputY(node, i) }}
           >
-            {pin === 'next' ? '' : label}
+            {isSwitch ? (
+              <CaseChoice
+                m={m}
+                node={node}
+                label={label}
+                destination={nodeName(p, byId(nodes, to))}
+                selected={pin === 'default' ? index < 0 : index === pin}
+                value={pin === 'default' ? fallback : node.cases[i].value}
+              />
+            ) : pin === 'next' ? (
+              ''
+            ) : (
+              label
+            )}
             <i className="socket" title={'Connect ' + label} onPointerDown={(e) => wire(e, node, pin)} />
           </span>
         ))}
@@ -659,6 +753,10 @@ export function Arrangement({ m }) {
           ref={ref}
           className="graph"
           onPointerDown={pan}
+          onKeyDown={(e) => {
+            // Let focused buttons handle Space without also toggling playback.
+            if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Delete')) e.stopPropagation()
+          }}
           onWheel={(e) => {
             const r = ref.current.getBoundingClientRect()
             zoom(e.deltaY < 0 ? 1.12 : 0.9, e.clientX - r.left, e.clientY - r.top)
@@ -689,6 +787,12 @@ export function Arrangement({ m }) {
               <Plus />
               Add node
             </Button>
+            {!!a?.variables.length && (
+              <button className="reset-live" onClick={m.resetLive}>
+                <ArrowCounterClockwise />
+                Reset live values
+              </button>
+            )}
             <Zoom zoom={z} adjust={zoom} fit={fit} />
           </div>
           {menu && (
@@ -771,7 +875,7 @@ export function Arrangement({ m }) {
               {live.loop && (
                 <span className="accent">
                   Pass {live.completed + 1}
-                  {live.limit < 0 ? ' · Infinite' : ' of ' + live.limit}
+                  {limit < 0 ? ' · Infinite' : limit <= live.completed ? ' · Final' : ' of ' + limit}
                 </span>
               )}
             </>
@@ -780,7 +884,7 @@ export function Arrangement({ m }) {
       </div>
       <aside>
         <Properties m={m} />
-        {a && <Variables m={m} />}
+        {a && <Variables key={a.id} m={m} />}
       </aside>
     </div>
   )
