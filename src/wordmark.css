@@ -1,0 +1,29 @@
+.wordmark-header {
+  position: relative;
+}
+
+.wordmark-header > .dolphin-wordmark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 152px;
+  height: 16px;
+  color: var(--muted, currentColor);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.wordmark-header.has-dolphin-wordmark > .dolphin-wordmark {
+  visibility: visible;
+}
+
+/* Reserve room to the left of the mark; existing ellipsis handles long names.
+   Keep the action controls anchored to the right only while the mark is shown. */
+.wordmark-header.has-dolphin-wordmark > .filename {
+  max-width: var(--wordmark-filename-width);
+}
+
+.wordmark-header.has-dolphin-wordmark > .filename + * {
+  margin-left: auto;
+}
