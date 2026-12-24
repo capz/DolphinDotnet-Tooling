@@ -21,7 +21,7 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
         var report=new List<string>{
             $"TexelDolphin / DolphinDotNet    max {limit} px    mips {mips} (0 = full chain)    diffuse approximation {approximate}",
             "Memory estimate excludes model metadata, instance and skin buffers. The default model budget is 8 MiB.",
-            "Select the desired LOD in game code. Each file is a separate model."
+            "Each file is a separate model or texture package."
         };
         bool warning=false;
         string stage=Path.Combine(destination,".texeldolphin-"+Guid.NewGuid().ToString("N"));
@@ -32,9 +32,10 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
             {
                 try
                 {
-                    if(!Regex.IsMatch(name,@"\A[A-Za-z0-9_-]+\.dndmodel\z"))
+                    if(!Regex.IsMatch(name,@"\A[A-Za-z0-9_-]+\.(dndmodel|dndtex)\z"))
                         throw new InvalidDataException("Invalid output name.");
-                    var (package,budget,log)=CompileLevel(model);
+                    var (package,budget,log)=name.EndsWith(".dndtex",StringComparison.Ordinal)
+                        ?CompileTexture(model):CompileLevel(model);
                     WriteComplete(stage,name,package);
                     saved.Add(name);
                     warning |= budget>=8*1024*1024;
@@ -73,6 +74,55 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
         finally{File.Delete(partial);}
     }
 
+    string RunCompiler(ProcessStartInfo info)
+    {
+        using var process=Process.Start(info) ?? throw new IOException("Cannot start the asset compiler.");
+        var errors=process.StandardError.ReadToEndAsync();
+        if(!process.WaitForExit(120000))
+        {
+            process.Kill(true);
+            process.WaitForExit();
+            throw new TimeoutException("Compilation timed out.");
+        }
+        string log=errors.GetAwaiter().GetResult().Trim();
+        if(process.ExitCode!=0)
+        {
+            if(!approximate&&(log.Contains("normalTexture")||log.Contains("PBR material requires")))
+                log+="\nBake the unsupported effects or enable Approximate PBR to use diffuse shading.";
+            throw new InvalidDataException(log.Length>0?log:$"Compiler exited with code {process.ExitCode}.");
+        }
+        return log;
+    }
+
+    (byte[] package,long budget,string log) CompileTexture(byte[] png)
+    {
+        if(png.Length<33||png.Length>8*1024*1024||
+            !png.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10})||
+            !png.AsSpan(12,4).SequenceEqual("IHDR"u8)||
+            BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(16)) is <1 or >1024||
+            BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(20)) is <1 or >1024)
+            throw new InvalidDataException("Expected a GX-sized PNG.");
+        var temp=Directory.CreateTempSubdirectory("texeldolphin-");
+        try
+        {
+            string input=Path.Combine(temp.FullName,"input.png"),output=Path.Combine(temp.FullName,"output.dndtex");
+            File.WriteAllBytes(input,png);
+            var info=new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"DolphinDotNet.Assets"+(OperatingSystem.IsWindows()?".exe":"")))
+            {
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,
+                ArgumentList={"texture",input,output}
+            };
+            if(mips!=1)info.ArgumentList.Add("--mipmaps");
+            string log=RunCompiler(info);
+            byte[] data=File.ReadAllBytes(output);
+            if(data.Length<32||!data.AsSpan(0,4).SequenceEqual("DNTX"u8)||
+                BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(20))!=data.Length-32)
+                throw new InvalidDataException("Invalid DolphinDotNet texture header.");
+            return (data,data.Length,log);
+        }
+        finally{temp.Delete(true);}
+    }
+
     (byte[] package,long budget,string log) CompileLevel(byte[] model)
     {
         var eyes=CheckEmbedded(model,out bool needsGx,out byte[]? tints);
@@ -89,21 +139,7 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
             };
             if(approximate) info.ArgumentList.Add("--allow-material-approximation");
             else if(needsGx) info.ArgumentList.Add("--compile-gx-materials");
-            using var process=Process.Start(info) ?? throw new IOException("Cannot start the asset compiler.");
-            var errors=process.StandardError.ReadToEndAsync();
-            if(!process.WaitForExit(120000))
-            {
-                process.Kill(true);
-                process.WaitForExit();
-                throw new TimeoutException("Compilation timed out.");
-            }
-            string log=errors.GetAwaiter().GetResult().Trim();
-            if(process.ExitCode!=0)
-            {
-                if(!approximate&&(log.Contains("normalTexture")||log.Contains("PBR material requires")))
-                    log+="\nBake the unsupported effects or enable Approximate PBR to use diffuse shading.";
-                throw new InvalidDataException(log.Length>0?log:$"Compiler exited with code {process.ExitCode}.");
-            }
+            string log=RunCompiler(info);
             if(needsGx&&!approximate)log="Native GX materials (DNMD v2)\n"+log;
             byte[] package=File.ReadAllBytes(output);
             int Word(int i)=>BinaryPrimitives.ReadInt32BigEndian(package.AsSpan(i,4));

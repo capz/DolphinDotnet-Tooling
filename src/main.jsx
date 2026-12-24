@@ -4,17 +4,24 @@ import {ArrowArcLeft,ArrowArcRight,CaretDown,Circle,DownloadSimple,File,FloppyDi
 import '@fontsource-variable/inter/index.css'
 import './style.css'
 import {DolphinWordmark} from './DolphinWordmark.jsx'
-import {demoAsset,readAsset,exportFiles,outputNames,exportGlb,saveBlob,bridge} from './assets'
+import {demoAsset,readAsset,ninjaAsset,exportFiles,outputNames,exportGlb,saveBlob,bridge} from './assets'
 import {Viewport,Filmstrip} from './Viewport'
 import {Editor,Dropdown,Switch} from './Editor'
 import {Optimizer,newDraft} from './Optimizer'
 import {saveProject,openProject} from './projects'
 import {ExportResults} from './ExportResults'
 import {Animation} from './Animation'
+import {Assets} from './Assets.jsx'
+import {addSources,sessionFor} from './ninja/library.js'
 import {Tints} from './Tints'
 import {Eyes} from './Eyes'
+import {droppedFiles} from './ninja/batch.js'
+import {extensions} from './ninja/catalog.js'
 
-const tabs=['Texture','UV Editor','Optimize','LOD Compare','Animation','Eyes','Tints']
+// Persisted tab numbers are part of the project format.
+const tabs=['Texture','UV Editor','Optimize','LOD Compare','Animation','Eyes','Tints','Assets']
+const order=[0,1,2,3,4,5,7,6]
+const isSourceSelection=files=>files?.length&&!files.some(f=>/\.(glb|fbx|tdproj)$/i.test(f.name))
 const options=values=>values.map(v=>[v,v])
 function ExportPanel({asset,index,notify,busy,setBusy,selected,setSelected}){
   const [result,setResult]=useState(null)
@@ -90,6 +97,9 @@ function App(){
   const [draft,setDraft]=useState(null)
   const [selected,setSelected]=useState(null)
   const projectFile=useRef()
+  const [browser,setBrowser]=useState(null)
+  const showing=tab===7&&browser?browser.preview:asset
+  const browsing=showing!==asset
   const [brush,setBrush]=useState(null)
   const [,refreshBrush]=React.useReducer(n=>n+1,0)
   useEffect(()=>()=>brush?.dispose(),[brush])
@@ -111,6 +121,20 @@ function App(){
     try{setDraft(i===2?{...newDraft(asset),previousTab:tab}:null)}
     catch(e){notify(e.message);return}
     setTab(i)
+  }
+  function openPreview(target){
+    if(!showing||busy)return
+    if(!browsing){Tab(target);return}
+    if(history.past.length&&!window.confirm('Discard current editor changes and open the preview?'))return
+    history.past.length=history.future.length=0
+    setAsset(showing);Index(0);Left(0);Distance(2);setSelected(null);setDrag3D(false)
+    setBrush(null);setDraft(null);setTab(target);update()
+  }
+  async function add(files){
+    if(busy)return
+    Busy('Reading GameCube assets…');Msg('')
+    try{setBrowser(await addSources(browser,files,ninjaAsset))}
+    catch(e){notify(e.message)}finally{Busy('')}
   }
   function finishOptimization(result,level){
     setDraft(null)
@@ -140,12 +164,14 @@ function App(){
     Distance(value)
   }
   function undo(){
+    if(browsing)return
     if(draft)return draft.step(false)
     if(brush)return brush.step(false)
     const command=history.past.pop()
     if(command){command.undo();history.future.push(command);update()}
   }
   function redo(){
+    if(browsing)return
     if(draft)return draft.step(true)
     if(brush)return brush.step(true)
     const command=history.future.pop()
@@ -156,6 +182,13 @@ function App(){
     if(history.past.length>25)history.past.shift()
     update()
   }
+  async function drop(transfer){
+    try{
+      const files=await droppedFiles(transfer)
+      if(tab===7&&isSourceSelection(files))await add(files)
+      else if(files.length)await load(files)
+    }catch(e){notify(e.message)}
+  }
   async function load(files){
     const project=files?.find(f=>/\.tdproj$/i.test(f.name))
     if(project&&files.length!==1)return notify('Open one .tdproj file by itself. It includes its model and textures.')
@@ -164,15 +197,21 @@ function App(){
     Busy(project?'Opening project…':'Opening model…');Msg('')
     try{
       const restored=project?await openProject(project):null
-      const data=restored?.asset||await (files?readAsset(files):demoAsset())
-      const workspace=restored?.workspace??{left:0,index:data.variants.length-1,tab:data.variants.length>1?3:0}
+      const sources=isSourceSelection(files)?await addSources(null,files,ninjaAsset):null
+      if(sources&&!sources.preview){
+        setBrowser(sources);setDraft(null);setBrush(null);setTab(7)
+        return
+      }
+      const data=restored?.asset||sources?.preview||await (files?readAsset(files):demoAsset())
+      const workspace=restored?.workspace??{left:0,index:data.variants.length-1,tab:data.ninja?7:data.variants.length>1?3:0}
       const next=restored?.session?{...newDraft(data,restored.session),previousTab:workspace.tab,restored:true}:null
       // Replace the live document only after all layers and regions validate.
       history.past.length=history.future.length=0
+      setBrowser(sources||(data.ninja?sessionFor(data):null))
       Left(workspace.left);Index(workspace.index);setAsset(data);setSelected(null);setDrag3D(false);Distance(2)
       setBrush(null);setDraft(next);setTab(next?2:workspace.tab);update()
       if(project)notify(next?'Project opened · Continue marking priorities.':'Project opened · '+project.name)
-      else if(files)notify(data.variants.length+' detail level'+(data.variants.length>1?'s':'')+' loaded')
+      else if(files&&!data.ninja)notify(data.variants.length+' detail level'+(data.variants.length>1?'s':'')+' loaded')
     }catch(e){notify((project?'Could not open project. ':'Could not open model. ')+e.message)}finally{Busy('')}
   }
   useEffect(()=>{load()},[])
@@ -183,8 +222,8 @@ function App(){
         return
       }
       if(e.key==='Escape'){Menu('');Dialog('');Msg('')}
-      if(e.defaultPrevented||!(e.ctrlKey||e.metaKey)||e.target.matches('input[type=number],input[type=text]')||busy)return
-      const k=e.key.toLowerCase(),fn={o:picker,z:e.shiftKey?redo:undo,y:redo,s:e.shiftKey?saveProgress:save,e:()=>Tab(3)}[k]
+      if(e.defaultPrevented||!(e.ctrlKey||e.metaKey)||e.target.matches('input[type=number],input[type=text],input[type=search]')||busy)return
+      const k=e.key.toLowerCase(),fn={o:picker,z:e.shiftKey?redo:undo,y:redo,s:e.shiftKey?saveProgress:save,e:()=>openPreview(3)}[k]
       if(fn){e.preventDefault();fn()}
     }
     const before=e=>{if(draft?.past.length||brush?.dirty||history.past.length){e.preventDefault();e.returnValue=true}}
@@ -193,19 +232,19 @@ function App(){
   })
   async function save(){
     if(draft)return notify('Apply the optimization or cancel the preview before saving a GLB. Use Ctrl+Shift+S to save this project.')
-    if(!asset||!leaveBrush())return
+    if(!showing||!leaveBrush())return
     Busy('Embedding textures…')
-    try{saveBlob(await exportGlb(asset),asset.stem+'_edited.glb');notify('All detail levels saved in one GLB.')}
+    try{saveBlob(await exportGlb(showing),showing.stem+'_edited.glb');notify('All detail levels saved in one GLB.')}
     catch(e){notify(e.message)}finally{Busy('')}
   }
   async function saveProgress(){
-    if(!asset||busy)return
+    if(!showing||busy)return
     if(brush?.dirty)return notify('Apply the blend or cancel the brush preview before saving the project.')
     Busy('Saving project…')
     try{
-      const project=await saveProject(asset,draft,{tab:draft?.previousTab??tab,index,left})
-      saveBlob(project,asset.stem+'.tdproj')
-      notify('Project copy prepared · '+asset.stem+'.tdproj')
+      const project=await saveProject(showing,draft,{tab:draft?.previousTab??tab,index:browsing?0:index,left:browsing?0:left})
+      saveBlob(project,showing.stem+'.tdproj')
+      notify('Project copy prepared · '+showing.stem+'.tdproj')
     }catch(e){notify('Could not save project. '+e.message)}finally{Busy('')}
   }
   function openSelected(e){
@@ -213,13 +252,13 @@ function App(){
     e.target.value=''
   }
   const menus={
-    File:[['Open model…',picker,'Ctrl O'],['Open project…',()=>pickFile(projectFile)],['Save project…',saveProgress,'Ctrl Shift S'],['Save GLB copy',save,'Ctrl S'],['Export models',()=>Tab(3),'Ctrl E'],['Open sample',()=>load()]],
+    File:[['Open model…',picker,'Ctrl O'],['Open project…',()=>pickFile(projectFile)],['Save project…',saveProgress,'Ctrl Shift S'],['Save GLB copy',save,'Ctrl S'],['Export models',()=>openPreview(3),'Ctrl E'],['Open sample',()=>load()]],
     Edit:[['Undo',undo,'Ctrl Z'],['Redo',redo,'Ctrl Y']],
-    View:[...tabs.map((t,i)=>[t,()=>Tab(i)]),['Frame model',reset],['Controls & formats',()=>Dialog('help')]]
+    View:[...order.map(i=>[tabs[i],()=>Tab(i)]),['Frame model',reset],['Controls & formats',()=>Dialog('help')]]
   }
   const state={asset,rev,views}
-  return <main onDragOver={e=>{e.preventDefault();if(e.dataTransfer.types.includes('Files'))Drag(true)}} onDragLeave={e=>{if(!e.relatedTarget)Drag(false)}} onDrop={e=>{e.preventDefault();Drag(false);if(!busy&&e.dataTransfer.files.length)load([...e.dataTransfer.files])}} onPointerDown={()=>Menu('')}>
-    <input hidden ref={file} type="file" multiple accept=".glb,.fbx,.tdproj,.png,.jpg,.jpeg,.webp,.bmp,.tga" onChange={openSelected}/>
+  return <main onDragOver={e=>{e.preventDefault();if(e.dataTransfer.types.includes('Files'))Drag(true)}} onDragLeave={e=>{if(!e.relatedTarget)Drag(false)}} onDrop={e=>{e.preventDefault();Drag(false);if(!busy&&e.dataTransfer.files.length)drop(e.dataTransfer)}} onPointerDown={()=>Menu('')}>
+    <input hidden ref={file} type="file" multiple accept={'.glb,.fbx,.tdproj,.png,.jpg,.jpeg,.webp,.bmp,.tga,'+extensions} onChange={openSelected}/>
     <header className="wordmark-header">
       <input hidden ref={projectFile} type="file" accept=".tdproj" onChange={openSelected}/>
       <div className="brand"><Cube weight="fill"/>TexelDolphin</div>
@@ -229,19 +268,20 @@ function App(){
         {menu===k&&<div className="menu">{items.map(([name,fn,shortcut])=><button key={name} onClick={()=>{Menu('');fn()}}>{name}<small>{shortcut}</small></button>)}</div>}
       </div>)}
       </nav>
-      <button className="filename" title="Open a GLB, FBX or project (Ctrl+O)" onClick={picker}><File/><span>{asset?.name||'Open model…'}{history.past.length||draft?.past.length?' *':''}</span></button>
+      <button className="filename" title="Open a GLB, FBX, GameCube asset or project (Ctrl+O)" onClick={picker}><File/><span>{showing?.name||'Open model…'}{!browsing&&(history.past.length||draft?.past.length)?' *':''}</span></button>
       <div className="tools">
         <button onClick={picker} title="Open model"><FolderOpen/></button>
-        <button onClick={undo} title="Undo" disabled={!(draft??brush?.paint??history).past.length}><ArrowArcLeft/></button>
-        <button onClick={redo} title="Redo" disabled={!(draft??brush?.paint??history).future.length}><ArrowArcRight/></button>
-        <button className="save-project" onClick={saveProgress} disabled={!asset||!!busy} title="Save project (Ctrl+Shift+S)"><FloppyDisk/>Save project</button>
-        {tab!==3&&<button className="export-shortcut" onClick={()=>Tab(3)}><DownloadSimple/>Export</button>}
+        <button onClick={undo} title="Undo" disabled={browsing||!(draft??brush?.paint??history).past.length}><ArrowArcLeft/></button>
+        <button onClick={redo} title="Redo" disabled={browsing||!(draft??brush?.paint??history).future.length}><ArrowArcRight/></button>
+        <button className="save-project" onClick={saveProgress} disabled={!showing||!!busy} title="Save project (Ctrl+Shift+S)"><FloppyDisk/>Save project</button>
+        {tab!==3&&<button className="export-shortcut" disabled={!showing} onClick={()=>openPreview(3)}><DownloadSimple/>Export</button>}
       </div>
       <DolphinWordmark/>
     </header>
-    <div className="tabs">{tabs.map((t,i)=><button key={i} className={tab===i?'current':''} onClick={()=>{Tab(i);Distance(2)}}>{t}</button>)}</div>
-    {asset?<div className={'workspace'+(tab===4?' animation-workspace':tab===5?' eyes-workspace':tab===6?' tint-workspace':'')}>
-      {tab===6?<Tints key={asset.root.uuid} {...state} {...{index,record}} choose={Index}/>:tab===5?<Eyes key={asset.root.uuid} {...state} {...{index,record}} choose={Index}/>:
+    <div className="tabs">{order.map(i=><button key={i} className={tab===i?'current':''} onClick={()=>{Tab(i);Distance(2)}}>{tabs[i]}</button>)}</div>
+    {asset||tab===7?<div className={'workspace'+(tab===7?' assets-workspace':tab===4?' animation-workspace':tab===5?' eyes-workspace':tab===6?' tint-workspace':'')}>
+      {tab===7?<Assets session={browser} editor={asset} {...{views,rev,index,notify,add}} choose={Index}
+        open={openPreview} update={setBrowser}/>:tab===6?<Tints key={asset.root.uuid} {...state} {...{index,record}} choose={Index}/>:tab===5?<Eyes key={asset.root.uuid} {...state} {...{index,record}} choose={Index}/>:
       tab===4?<Animation key={asset.root.uuid} {...state} {...{index,record}} choose={Index}/>:tab===3?<><div className="compare">
         <div className="bar">
           <Switch value={link} set={v=>{if(v)views.b?.copy(views.a);Link(v)}}>{link?<LinkSimple/>:<LinkSimpleBreak/>}Link cameras</Switch>
@@ -270,6 +310,7 @@ function App(){
     {msg&&<button className="toast" onClick={()=>Msg('')}>{msg}<X/></button>}
     {dialog&&<div className="scrim" onClick={()=>Dialog('')}><section className="modal" onClick={e=>e.stopPropagation()}>
       <h2>Working in TexelDolphin<button onClick={()=>Dialog('')}><X/></button></h2>
+      <p>Open a GameCube archive or add related files in Assets. Select a model, bind textures and motions, then open the preview in the editor. Batch export can split stages and write separate texture packages.</p>
       <p>Drop a GLB with embedded images or an FBX with its texture files. The loader groups authored LODs and names such as Body_LOD0. Unnumbered parts stay visible at every level.</p>
       <p>Select the right-hand model to edit it in Texture or UV Editor. Click a mesh to target it. Drag on the atlas to change UVs, then check the seam in 3D. A resize keeps UV coordinates fixed. Padding extends island colors into empty texels.</p>
       <p>In Optimize, choose a priority and click or brush textured faces on the source. Alt + drag orbits. Set each atlas size below the model. Apply commits all levels together. Ctrl+Z restores them.</p>

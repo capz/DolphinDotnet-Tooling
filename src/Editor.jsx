@@ -14,7 +14,7 @@ export function Switch({value,set,children,disabled=false}){
   return <label className="row toggle">{children}<input type="checkbox" role="switch" disabled={disabled} checked={value} onChange={e=>set(e.target.checked)}/></label>
 }
 export function Dropdown({label,value,values,set}){
-  return <label className="row">{label}<select value={value} onChange={e=>set(e.target.value)}>
+  return <label className="row">{label}<select aria-label={typeof label==='string'?label:undefined} value={value} onChange={e=>set(e.target.value)}>
     {values.map(v=><option key={v[0]} value={v[0]}>{v[1]}</option>)}
   </select></label>
 }

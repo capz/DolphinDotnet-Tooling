@@ -3,8 +3,12 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {FBXLoader} from 'three/addons/loaders/FBXLoader.js'
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
+import {catalog,defaults,ofKind} from './ninja/catalog.js'
+import {compactStage} from './ninja/stage.js'
+import {textureCanvas} from './ninja/textures.js'
+import {buildScene} from './ninja/scene.js'
 import {zipSync} from 'fflate'
-import {makeDemo} from './demo'
+import {makeDemo} from './demo.js'
 import {preserveSkinWeights,previewSkin,exportSkin} from './skinWeights.js'
 import {exportBatch} from './exportBatch.js'
 import {applyRig,bonesOf,nameTargets} from './rig.js'
@@ -12,7 +16,7 @@ import {decodeTints,tintExtension} from './tints.js'
 import {decodeFit,eyeExtension} from './eyeProfile.js'
 
 export const slots={map:'Base color',normalMap:'Normal',roughnessMap:'Roughness',metalnessMap:'Metallic',aoMap:'Occlusion',emissiveMap:'Emission',alphaMap:'Alpha'}
-export const bridge=window.chrome?.webview
+export const bridge=globalThis.window?.chrome?.webview
 const basename=s=>s.split(/[\\/]/).pop()
 export function indexScene(root,name,clips=[],demo=false){
   nameTargets(root,clips)
@@ -81,9 +85,28 @@ export function scopedScene(asset,idx){
   return scene
 }
 
-export async function readAsset(files){
+export function ninjaAsset(lib,config){
+  const scene=buildScene(lib,config)
+  const asset=indexScene(scene.root,scene.name,scene.clips)
+  asset.inputs=lib.inputs
+  asset.ninja={lib,config,issues:scene.issues,joints:scene.joints}
+  return asset
+}
+
+export async function readAsset(files,ninjaConfig){
+  if(ninjaConfig)return ninjaAsset(await catalog(files),ninjaConfig)
   const file=files.find(f=>/\.(glb|fbx)$/i.test(f.name))
-  if(!file)throw Error('Open a GLB or FBX model. Select any external textures with it.')
+  if(!file){
+    const lib=await catalog(files),model=ofKind(lib,'model')[0]
+    if(!model){
+      const banks=ofKind(lib,'texture')
+      const bank=banks.find(x=>x.bank)||banks[0]
+      if(bank&&!lib.issues.length&&!ofKind(lib,'motion').length)
+        return ninjaAsset(lib,{model:'',texture:bank.id})
+      throw Error(lib.issues[0]||'Include a model with the motion library.')
+    }
+    return ninjaAsset(lib,defaults(lib,model))
+  }
   const manager=new T.LoadingManager()
   const urls=new Map(),embedded=new Set(),missing=[],used=new Set()
   for(const f of files)if(f!==file)urls.set(f.name.toLowerCase(),{file:f,url:URL.createObjectURL(f)})
@@ -154,6 +177,7 @@ export async function readAsset(files){
 export async function exportGlb(asset,idx=null,game=false,limit=Infinity,approximate=false,report={}){
   const scene=scopedScene(asset,idx)
   const animations=applyRig(scene,asset.clips,asset.rig)
+  if(game&&asset.ninja)compactStage(scene,animations)
   scene.traverseVisible(o=>{
     if(!o.isMesh)return
     const original=o.geometry
@@ -205,16 +229,54 @@ export async function exportFiles(asset,ids,format,options){
   const names=outputNames(asset,ids,format),game=format==='dndmodel'
   if(game&&!bridge)throw Error('Open TexelDolphin.exe on Windows to compile .dndmodel files. The browser preview can export embedded GLBs.')
   const levels=names.map((name,i)=>({name,label:asset.variants[ids[i]].label}))
+  return exportModels(levels,i=>({asset,idx:ids[i]}),format,options,asset.stem+'_LODs.zip')
+}
+
+// Each source can be built lazily so batch export does not keep every
+// decoded mesh and texture alive at once.
+export async function exportModels(levels,source,format,options,zipName){
+  const batch=!zipName
+  if(!levels.length||((batch||format==='dndmodel')&&levels.length>128))throw Error('Select between 1 and 128 models.')
+  const names=levels.map(l=>l.name),game=format==='dndmodel'
+  if(game&&!bridge)throw Error('Use the Windows editor to compile SDK packages.')
   const skinLoss={}
+  let bytes=0
   return exportBatch(levels,async i=>{
+    const {asset,idx=null}=source(i)
     const report={}
-    const data=await exportGlb(asset,ids[i],game,game?Infinity:options.limit||Infinity,options.approximate,report)
+    const data=await exportGlb(asset,idx,game,game?Infinity:options.limit||Infinity,options.approximate,report)
+    bytes+=data.length
+    if(batch&&bytes>256*1024*1024)throw Error('Batch exceeds 256 MiB. Export fewer models at once.')
     if(report.maxDropped!=null)skinLoss[names[i]]=report.maxDropped
     return game?toBase64(data):data
   },(files,preparationErrors)=>{
     if(game)return desktopRequest({files,preparationErrors,skinLoss,...options})
-    const download=names.length===1?names[0]:asset.stem+'_LODs.zip'
+    const download=names.length===1?names[0]:zipName||'Ninja_models.zip'
     saveBlob(names.length===1?files[names[0]]:zipSync(files,{level:1}),download)
+    return {download,saved:Object.keys(files)}
+  })
+}
+
+export async function exportTextures(entries,format,mipmaps){
+  const game=format==='dndtex'
+  if(game&&!bridge)throw Error('Use the Windows editor to compile SDK textures.')
+  if(!entries.length||entries.length>128)throw Error('Choose between 1 and 128 textures.')
+  const levels=entries.map(({label},i)=>({
+    name:String(i+1).padStart(3,'0')+'_'+label.replace(/[^a-zA-Z0-9_-]+/g,'_').slice(0,64)+'.'+format,label
+  }))
+  let bytes=0
+  return exportBatch(levels,async i=>{
+    const canvas=textureCanvas(entries[i].item)
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
+    if(!blob)throw Error('PNG encoding failed.')
+    bytes+=blob.size
+    if(bytes>256*1024*1024)throw Error('Export fewer textures at once.')
+    const data=new Uint8Array(await blob.arrayBuffer())
+    return game?toBase64(data):data
+  },(files,preparationErrors)=>{
+    if(game)return desktopRequest({files,preparationErrors,limit:1024,mips:mipmaps?0:1,approximate:false})
+    const download=levels.length===1?levels[0].name:'Ninja_textures.zip'
+    saveBlob(levels.length===1?files[download]:zipSync(files,{level:0}),download)
     return {download,saved:Object.keys(files)}
   })
 }

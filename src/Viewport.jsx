@@ -25,6 +25,7 @@ export function displayPositions(mesh){
 }
 
 function studio(canvas,asset,slot,onBand) {
+  const textureSheet=asset.ninja?.config.model===''
   const previewLod=slot==='a'||slot==='b'||slot==='thumbnail'||slot==='tints'
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,preserveDrawingBuffer:true})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
@@ -100,7 +101,8 @@ function studio(canvas,asset,slot,onBand) {
   }
   function previewMaterial(source){
     if(materials.has(source))return materials.get(source)
-    const preview=source.clone()
+    const preview=textureSheet?new T.MeshBasicMaterial({map:source.map,side:source.side,
+      color:source.color,transparent:source.transparent,opacity:source.opacity}):source.clone()
     preview.onBeforeCompile=shader=>{
       shader.uniforms.approvedTint=uniform
       shader.fragmentShader='uniform vec4 approvedTint;\n'+shader.fragmentShader.replace(
@@ -179,7 +181,8 @@ function studio(canvas,asset,slot,onBand) {
     const limit=Math.max((extent.x+.26*extent.z)/camera.aspect,extent.y+.2*extent.z)
     const dist=(limit*1.009/(2*Math.tan(13*Math.PI/180))+extent.z*.32)*zoom
     focusDistance=dist
-    camera.position.set(.44,.16,1).normalize().multiplyScalar(dist)
+    if(textureSheet)camera.position.set(0,0,dist*1.14)
+    else camera.position.set(.44,.16,1).normalize().multiplyScalar(dist)
     camera.lookAt(0,0,0);camera.updateProjectionMatrix()
   }
   function drawScene(){
@@ -192,7 +195,7 @@ function studio(canvas,asset,slot,onBand) {
   }
   function render(){
     const town=settings.mode==='AnimalTown'
-    ground.visible=settings.mode==='Studio'||(town&&!settings.game)
+    ground.visible=!textureSheet&&(settings.mode==='Studio'||(town&&!settings.game))
     if(settings.mode==='Studio')drawScene()
     else{
       // One isolated villager has no player distance. Use zoom beyond the
@@ -274,7 +277,12 @@ export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,
     controls.addEventListener('change',change)
     const obs=new ResizeObserver(v.resize);obs.observe(el)
     const disconnect=viewportInput(el,v,info)
-    return ()=>{obs.disconnect();disconnect();controls.dispose();s.dispose();delete views[slot]}
+    return ()=>{
+      obs.disconnect();disconnect();controls.dispose();s.dispose()
+      // Browsing can replace dozens of canvases before garbage collection.
+      if(!el.isConnected)s.renderer.forceContextLoss()
+      delete views[slot]
+    }
   },[asset,slot,views])
   useEffect(()=>{
     const v=viewer.current
