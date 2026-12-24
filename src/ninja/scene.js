@@ -153,11 +153,13 @@ function buildStage(ctx,root,config,clips){
 function textureScene(lib,config,image){
   const source=lookup(lib,config.texture,'texture')
   const root=new T.Group(),issues=new Set()
-  const entries=source.textures.filter(item=>item.levels.length)
+  const entries=source.textures.filter(item=>item.levels.length&&(config.image==null||item.index===config.image))
   check(entries.length,'No directly decodable GX textures.')
   check(entries.length<=1024,'Open a smaller texture bank (1,024 images maximum).')
-  if(entries.length!==source.textures.length)issues.add('Unsupported texture formats were skipped.')
-  const session={budget:{pixels:32*1024*1024},images:new Map(),image,warn:s=>issues.add(s)}
+  if(config.image==null&&entries.length!==source.textures.length)issues.add('Unsupported texture formats were skipped.')
+  const level=config.mip??0
+  check(Number.isInteger(level)&&level>=0&&entries.every(t=>t.levels[level]),'Invalid mip level.')
+  const session={budget:{pixels:32*1024*1024},images:new Map(),image:t=>image(t,level),warn:s=>issues.add(s)}
   const material=materials({names:[]},source,session),columns=Math.ceil(Math.sqrt(entries.length))
   for(const [i,t] of entries.entries()){
     const scale=1/Math.max(t.width,t.height)

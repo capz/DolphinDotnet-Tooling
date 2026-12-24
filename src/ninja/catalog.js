@@ -216,9 +216,15 @@ export function defaults(lib,model){
   const explicitBank=!model.names?.length&&sources.every(x=>x.loose||x.bank)&&
     sources.filter(x=>x.bank).length===1&&!lib.inputs.some(f=>f.webkitRelativePath)
   const textures=sources.map(x=>[x,score(x)]).sort((a,b)=>b[1]-a[1])
-  const motions=ofKind(lib,'motion'),matches=motions.filter(x=>score(x)>0)
+  // Identical filenames recur in normal and alternate creature archives.
+  // Never attach both archives' motions just because the stems match.
+  const motions=ofKind(lib,'motion')
+  const embedded=motions.filter(x=>x.group===group)
+  const matches=motions.filter(x=>score(x)>0)
+  const nearby=matches.filter(x=>folder(x.group)===folder(group))
   const local=motions.filter(x=>folder(x.group)===folder(group))
-  const clips=matches.length?matches:local.length?local:new Set(motions.map(x=>x.group)).size===1?motions:[]
+  const clips=embedded.length?embedded:nearby.length?nearby:matches.length?matches:local.length?local:
+    new Set(motions.map(x=>x.group)).size===1?motions:[]
   return {model:model.id,texture:textures.length&&textures[0][1]!==textures[1]?.[1]?textures[0][0].id:'',
     motions:clips.slice(0,256).map(x=>x.id),fps:30,euler:0,parts:[],hidden:false,skip:[]}
 }

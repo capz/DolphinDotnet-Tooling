@@ -5,13 +5,13 @@
 TexelDolphin is a Windows x64 editor for UV maps and embedded textures, with native model export for the DolphinDotNet GameCube SDK. The Windows build includes the DolphinDotNet asset compiler.
 It supports adaptive texture resolution using the Texture optimizer, blends otherwise visible seams of down-rezzed model material, manual UV adjustment and LoD output comparison while editing. This facilitates making the output of model generation AI into a resource constrained platform like the Nintendo Gamecube and getting the most quality out of it (something that current tooling and agents are not able to do).
 
-[GameCube Ninja import](docs/ninja.md) covers supported Phantasy Star Online Episodes I & II and III model, texture, animation, archive and stage profiles. It includes batch commands for editable projects, GLB, `.dndmodel` and `.dndtex`, plus testing instructions and compatibility limits.
+[GameCube Ninja import](docs/ninja.md) covers supported Phantasy Star Online Episodes I & II and III model, texture, animation, archive and stage profiles. Use **Assets** to browse archives, bind textures and motion clips, assemble models, preview stages and batch export GLB, PNG, `.dndmodel` or `.dndtex` files. The guide also includes batch commands and compatibility limits.
 
 ## Start
 
 1. Download the `TexelDolphin-0.x.y-win-x64.exe` asset from [GitHub Releases](https://github.com/capz/TexelDolphin/releases/latest) and run it on Windows 10 or 11 x64. The unsigned executable extracts its bundled files on first launch. If using the development ZIP instead, extract the whole folder and launch `TexelDolphin.exe` inside it.
 2. The package includes .NET 8. It needs a working WebGL 2 driver and the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normally present on current Windows. Use a display of at least 960 × 660 logical pixels.
-3. Try the radio, then press Ctrl+O or drop your own GLB or FBX. Include referenced PNG or JPEG files in the same selection for an FBX with external textures. Use unique filenames.
+3. Try the radio, then press Ctrl+O or drop your own GLB, FBX or GameCube assets. Include referenced PNG or JPEG files in the same selection for an FBX with external textures. Use unique filenames.
 4. Press **Ctrl+Shift+S** to save an editable project, **Ctrl+S** to save a GLB copy or **Ctrl+E** to export one file per level. Keep your original model for authoring features that GLB may omit.
 
 ## Save and resume a project

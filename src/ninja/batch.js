@@ -31,6 +31,8 @@ export function plan(lib,configs,format,split=false){
         check(jobs.length<=128,'Select fewer sections or use grouped sections (128 outputs maximum).')
         start=end
       }
+    }else if(split==='groups'){
+      add(config,model.label)
     }else{
       add({...config,parts:[]},model.label)
       for(const part of config.parts)if(part.visible){

@@ -92,7 +92,7 @@ internal sealed class EditorWindow : Form
                 }
                 lastExport=null;
                 var job=JsonSerializer.Deserialize<ExportJob>(json) ?? throw new InvalidDataException("Invalid export.");
-                using var dialog=new FolderBrowserDialog{Description="Choose a destination for the new model folder",UseDescriptionForTitle=true};
+                using var dialog=new FolderBrowserDialog{Description="Choose a destination for the new export folder",UseDescriptionForTitle=true};
                 if(dialog.ShowDialog(this)!=DialogResult.OK){Reply(new{message="Export cancelled"});return;}
                 var destination=dialog.SelectedPath;
                 var result=await Task.Run(()=>job.Compile(destination));

@@ -5,6 +5,7 @@ import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {catalog,defaults,ofKind} from './ninja/catalog.js'
 import {compactStage} from './ninja/stage.js'
+import {textureCanvas} from './ninja/textures.js'
 import {buildScene} from './ninja/scene.js'
 import {zipSync} from 'fflate'
 import {makeDemo} from './demo.js'
@@ -252,6 +253,30 @@ export async function exportModels(levels,source,format,options,zipName){
     if(game)return desktopRequest({files,preparationErrors,skinLoss,...options})
     const download=names.length===1?names[0]:zipName||'Ninja_models.zip'
     saveBlob(names.length===1?files[names[0]]:zipSync(files,{level:1}),download)
+    return {download,saved:Object.keys(files)}
+  })
+}
+
+export async function exportTextures(entries,format,mipmaps){
+  const game=format==='dndtex'
+  if(game&&!bridge)throw Error('Use the Windows editor to compile SDK textures.')
+  if(!entries.length||entries.length>128)throw Error('Choose between 1 and 128 textures.')
+  const levels=entries.map(({label},i)=>({
+    name:String(i+1).padStart(3,'0')+'_'+label.replace(/[^a-zA-Z0-9_-]+/g,'_').slice(0,64)+'.'+format,label
+  }))
+  let bytes=0
+  return exportBatch(levels,async i=>{
+    const canvas=textureCanvas(entries[i].item)
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
+    if(!blob)throw Error('PNG encoding failed.')
+    bytes+=blob.size
+    if(bytes>256*1024*1024)throw Error('Export fewer textures at once.')
+    const data=new Uint8Array(await blob.arrayBuffer())
+    return game?toBase64(data):data
+  },(files,preparationErrors)=>{
+    if(game)return desktopRequest({files,preparationErrors,limit:1024,mips:mipmaps?0:1,approximate:false})
+    const download=levels.length===1?levels[0].name:'Ninja_textures.zip'
+    saveBlob(levels.length===1?files[download]:zipSync(files,{level:0}),download)
     return {download,saved:Object.keys(files)}
   })
 }

@@ -8,6 +8,7 @@ export function ExportResults({result,close}){
   const {rows,folder,warning,reportError,download}=result
   const count=rows.filter(row=>!row.error).length
   const failed=count!==rows.length
+  const noun=result.textures?'texture':'model'
   useEffect(()=>{
     const el=dialog.current
     el.showModal()
@@ -23,7 +24,7 @@ export function ExportResults({result,close}){
     onCancel={e=>{e.preventDefault();if(!opening)close()}}>
     <h2 id="export-title">
       {count===0?<XCircle className="failure"/>:failed||warning||reportError?<Warning className="caution"/>:<CheckCircle className="success"/>}
-      {count} of {rows.length} {rows.length===1?'model':'models'} {download?'prepared':'exported'}
+      {count} of {rows.length} {noun}{rows.length===1?'':'s'} {download?'prepared':'exported'}
       <button onClick={close} disabled={opening} aria-label="Close export results"><X/></button>
     </h2>
     <ul className="level-results" aria-label="Results by level">
@@ -41,8 +42,8 @@ export function ExportResults({result,close}){
         <div className="result-path"><FolderOpen/>{folder}</div>
         {reportError?<p className="caution">Could not write Export.txt. {reportError}</p>:<p>See Export.txt for details.</p>}
       </>}
-      {download&&<p>Only the prepared models are included in {download}.</p>}
-      {!count&&<p>No models were saved.</p>}
+      {download&&<p>Only the prepared {noun}s are included in {download}.</p>}
+      {!count&&<p>No {noun}s were saved.</p>}
       {warning&&<p className="caution">Estimated memory meets or exceeds the default 8 MiB model budget.</p>}
       {folderError&&<p className="failure" role="alert">{folderError}</p>}
     </div>

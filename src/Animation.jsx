@@ -69,13 +69,14 @@ function Segments({labels,value,choose}){
     className={i===value?'active':''} onClick={()=>choose(i)}>{label}</button>)}</div>
 }
 
-export function Animation({asset,index,choose,rev,views,record}){
+export function Animation({asset,index,choose,rev,views,record,inspect=false}){
   const {clips}=asset
   const frame=1/(asset.ninja?.config.fps||30)
-  const bones=useMemo(()=>visibleBones(asset,index),[asset,index])
+  const bones=useMemo(()=>inspect?[]:visibleBones(asset,index),[asset,index,inspect])
   const saved=asset.playback
   const [wire,setWire]=useState(false),[shown,show]=useState(saved?.shown??true),[bone,pick]=useState(saved?.bone??'')
-  const [clip,setClip]=useState(saved?.clip??(clips.length?0:-1)),[time,setTime]=useState(saved?.time??0)
+  const rest=inspect&&clips.length>1&&/^appear/i.test(clips[0].name)
+  const [clip,setClip]=useState(saved?.clip??(clips.length&&!rest?0:-1)),[time,setTime]=useState(saved?.time??0)
   const [playing,play]=useState(false),[speed,rate]=useState(saved?.speed??1),[loop,repeat]=useState(saved?.loop??true)
   const [pivot,setPivot]=useState(saved?.pivot??false),[rotate,rotateMode]=useState(saved?.rotate??false),[local,onlyClip]=useState(saved?.local??false)
   const [live,preview]=useState(null)
@@ -103,10 +104,10 @@ export function Animation({asset,index,choose,rev,views,record}){
     if(time>=duration)setTime(0)
     play(!playing)
   }
-  state.current={clip,time,shown,playing,selected,edit,select,rotate,commit,preview,locked}
+  state.current={clip,time,shown:!inspect&&shown,playing,selected,edit,select,rotate,commit,preview,locked}
   useEffect(()=>{
-    asset.playback={clip,time,speed,loop,shown,bone:selected||'',pivot,rotate,local}
-  },[asset,clip,time,speed,loop,shown,selected,pivot,rotate,local])
+    asset.playback={clip,time,speed,loop,shown,bone:selected||bone,pivot,rotate,local}
+  },[asset,clip,time,speed,loop,shown,selected,bone,pivot,rotate,local])
   useEffect(()=>{
     const controls=rigView(views.rig,asset,bones,state)
     controller.current=controls
@@ -139,9 +140,9 @@ export function Animation({asset,index,choose,rev,views,record}){
   })
   const title=playing?'Pause':'Play'
   return <>
-    <div className="motion-work">
+    <div className={'motion-work'+(inspect&&!clips.length?' static-preview':'')}>
       <Viewport {...{asset,index,choose,views,rev,wire,setWire}} slot="rig"/>
-      <div className="timeline">
+      {(!inspect||clips.length>0)&&<div className="timeline">
         <div className="transport">
           <select aria-label="Animation clip" value={clip} onChange={e=>chooseClip(+e.target.value)}>
             <option value="-1">Rest pose</option>
@@ -164,9 +165,9 @@ export function Animation({asset,index,choose,rev,views,record}){
           <input type="range" min="0" max={duration} value={time} step="any" aria-label="Animation time"
             onChange={e=>scrub(+e.target.value)}/>
         </div>:<p>{clips.length?'Select a clip to play its animation.':'This model contains no animation clips.'}</p>}
-      </div>
+      </div>}
     </div>
-    <aside className="inspector rig-inspector">
+    {!inspect&&<aside className="inspector rig-inspector">
       <div className="section">
         <h2>Skeleton</h2>
         <Switch value={shown&&!!bones.length} disabled={!bones.length} set={show}>Show bones</Switch>
@@ -195,6 +196,6 @@ export function Animation({asset,index,choose,rev,views,record}){
         <button className="wide" disabled={!asset.rig?.some(e=>e.bone===selected)}
           onClick={()=>write(asset.rig.filter(e=>e.bone!==selected))}>Reset bone</button>
       </div>}
-    </aside>
+    </aside>}
   </>
 }

@@ -1,0 +1,68 @@
+.workspace.assets-workspace{grid-template-columns:minmax(0,1fr) clamp(304px,25.5%,440px)}
+.motion-work.static-preview{grid-template-rows:minmax(0,1fr)}
+.asset-inspector{overflow:hidden;font-size:clamp(12.5px,min(1.16vw,1.66vh),18px)}
+.asset-scroll{flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:#60606f transparent}
+.asset-scroll .section{padding:1.22em 1.24em;gap:.84em}
+.asset-scroll .section:last-child{border-bottom:0}
+.asset-heading,.asset-actions,.asset-part>div,.source-tree button{display:flex;align-items:center}
+.asset-heading{gap:.65em}
+.asset-heading h2,.asset-heading h3{margin:0 auto 0 0}
+.asset-heading button{font-size:.87em;border:1px solid var(--outline);padding:.43em .66em;white-space:nowrap;gap:.43em}
+.asset-heading button.add-part{border-color:#a988d7;background:#a279d71c}
+.asset-heading button.add-part:hover{background:#a279d731}
+.asset-find,.source-tree,.clip-selection,.asset-part{border:1px solid var(--outline);border-radius:6px;min-width:0;background:#1f1f29}
+.asset-find{padding:.44em .74em;font-size:.94em}
+.asset-find::placeholder{color:var(--muted)}
+.source-tree{position:relative;min-height:6.5em;height:clamp(9em,21vh,15em);overflow:auto;padding:.35em;scrollbar-width:thin;scrollbar-color:#636370 transparent}
+.source-tree button{width:100%;text-align:left;justify-content:start;padding:.43em .56em;gap:.62em;font-size:.96em;border:1px solid transparent;min-height:2.36em}
+.source-tree button[aria-pressed=true]{background:#49365f;border-color:#785799}
+.source-tree button[aria-pressed=true]:hover{background:#513c69}
+.source-tree button>span:last-child,.asset-part>div span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.source-tree .source-group .source-row{padding-left:2.1em}
+.source-tree .source-folder{gap:.46em}
+.source-folder svg:first-child{font-size:1em}
+.source-tree:empty:after{content:'No matching assets';display:block;text-align:center;padding:1.2em;color:var(--muted)}
+.asset-icon{flex:none;position:relative;display:grid;place-items:center}
+.asset-icon canvas:not([hidden]){position:absolute;width:1.46em;height:1.46em;background:#474653;object-fit:cover;border-radius:4px}
+.asset-scroll .row select{width:66%}
+.asset-options{color:var(--muted);font-size:.9em}
+.asset-options summary{cursor:pointer}
+.asset-options[open] summary{margin-bottom:.67em}
+.asset-options.warnings summary{color:#ebc88e}
+.warnings ul{margin:.44em 0 0;padding-left:1.3em;overflow:auto;max-height:8.7em;scrollbar-width:thin;overflow-wrap:anywhere}
+.warnings li+li{margin-top:.34em}
+.asset-error{color:#ffb1ab;font-size:.9em;text-align:left;background:#c6555121;overflow-wrap:anywhere}
+.asset-error svg:last-child{margin-left:auto}
+.clip-selection{max-height:9em;overflow:auto;scrollbar-width:thin;padding:0 .6em}
+.asset-part{display:grid;gap:.58em;padding:.57em .6em;font-size:.93em}
+.asset-part>div{min-width:0;gap:.48em}
+.asset-part>div span{flex:1}
+.asset-part button{padding:.17em}
+.asset-part select{width:38%;padding:.28em}
+.asset-part .row select{width:59%}
+.asset-actions{flex-direction:column;gap:.7em;padding:1em 1.24em 1.48em;border-top:1px solid var(--line);background:var(--bar)}
+.asset-actions button{width:100%;padding:.62em}
+.asset-actions .wide{background:transparent}
+.asset-actions .wide:disabled{background:transparent}
+.asset-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:#292932}
+.asset-empty svg{margin-bottom:.5em;color:var(--accent);font-size:2.8em}
+.asset-empty p{color:var(--muted)}
+.asset-batch{gap:.9em}
+.asset-batch fieldset{margin:0;border:0;padding:0;min-width:0;min-height:0;display:flex;flex-direction:column;gap:.75em}
+.asset-batch .outputs{overflow:auto;min-height:3em;max-height:36vh;padding:0 .8em;border:1px solid var(--outline);border-radius:6px;scrollbar-width:thin}
+.asset-batch .outputs small,.asset-batch .level-actions span{margin-left:auto;white-space:nowrap}
+.asset-batch .level-actions{align-items:center;padding:0}
+.asset-batch .level-actions span{font-size:.9em;color:var(--muted)}
+.asset-batch .seg button{flex:1}
+.asset-batch .row select{width:65%}
+.asset-batch .result-actions{margin-top:0}
+.asset-inspector~.export-results .level-results li{grid-template-columns:1.4em minmax(4.7em,1fr) minmax(0,1.6fr) auto}
+@media(max-height:790px){
+  .asset-scroll .section{padding:.73em 1em;gap:.48em}
+  .source-tree{height:clamp(7.7em,17.8vh,10em)}
+  .asset-scroll .row select{padding-block:.32em}
+  .asset-actions{padding:.68em 1em;gap:.54em}
+  .asset-actions button{padding:.47em}
+  .asset-batch fieldset{gap:.52em}
+  .asset-batch .outputs{max-height:28vh}
+}
