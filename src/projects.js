@@ -2,7 +2,7 @@ import {checkTints} from './tints.js'
 import * as T from 'three'
 import {demoAsset,readAsset,mats,slots} from './assets.js'
 import {appliedOptimization,destination,optimizerSession,remember} from './atlasBaker.js'
-import {njStrips} from './ninja/geometry.js'
+import {njProjectFlip,reverseWinding} from './ninja/geometry.js'
 import {copyCorners} from './polygon.js'
 import {bonesOf,validateRig} from './rig.js'
 import {checkFit} from './eyeProfile.js'
@@ -18,13 +18,7 @@ const png=canvas=>new Promise((resolve,reject)=>canvas.toBlob(
 // source vertices. Only touch the private index copy, never the live mesh.
 function projectIndices(geometry,values){
   const indices=new Uint32Array(values)
-  if(geometry.userData[njStrips]){
-    for(let i=0;i<indices.length;i+=3){
-      const b=indices[i+1]
-      indices[i+1]=indices[i+2]
-      indices[i+2]=b
-    }
-  }
+  if(geometry.userData[njProjectFlip])reverseWinding(indices)
   return indices
 }
 

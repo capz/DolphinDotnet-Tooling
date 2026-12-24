@@ -2,7 +2,15 @@ import * as T from 'three'
 import {check} from './binary.js'
 
 // Geometry clones and UV splits carry this tag without exporting a GLB extra.
-export const njStrips=Symbol('NJ strip geometry')
+export const njProjectFlip=Symbol('NJ winding differs from project order')
+
+export function reverseWinding(indices){
+  for(let i=0;i<indices.length;i+=3){
+    const b=indices[i+1]
+    indices[i+1]=indices[i+2]
+    indices[i+2]=b
+  }
+}
 
 // Keep corner attributes independent. The same position can have different
 // UVs, colors and normals on opposite sides of a seam.
@@ -48,7 +56,14 @@ export class Primitive{
     if(!this.count)return
     check(--this.ctx.budget.meshes>=0,'Scene exceeds the mesh budget.')
     const g=new T.BufferGeometry()
-    if(this.ctx.format==='NJ')g.userData[njStrips]=true
+    if(this.ctx.format==='NJ'){
+      // NJ vertices have already been transformed into the parent's bind
+      // space. A reflection shared by every joint reverses the faces again.
+      const parentDet=parent.matrixWorld.determinant()
+      const mirrored=this.joints.size&&[...this.joints.keys()].every(b=>b.matrixWorld.determinant()*parentDet<0)
+      if(mirrored)reverseWinding(this.indices)
+      else g.userData[njProjectFlip]=true
+    }
     const attr=(name,values,n)=>g.setAttribute(name,new T.Float32BufferAttribute(values,n))
     attr('position',this.positions,3)
     attr('uv',this.uv,2)

@@ -61,9 +61,10 @@ export function njm(mask=1,compact=false){
   return wrapper('NMDM',b)
 }
 // The same +Z square in two NJ strips with opposite starting orders.
-export function njStrips(normals=true){
+export function njStrips(normals=true,mirrored=false){
   const {u,h,f,b}=buffer(256)
-  u(0,7);u(4,64);u(64,100);u(68,224)
+  u(0,mirrored?3:7);u(4,64);u(64,100);u(68,224)
+  if(mirrored){f(32,-1);f(36,1);f(40,1)}
   const stride=normals?24:12
   u(100,(1+stride)<<16|(normals?41:34));h(104,4)
   for(let i=0;i<4;i++){

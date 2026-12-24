@@ -86,12 +86,22 @@ test('signed NJ strips face outwards on even and odd triangles with authored or 
   }
 })
 
+test('baked reflections reverse NJ faces once and preserve v5 corner order',async()=>{
+  for(const normals of [true,false]){
+    const m=mesh(build(await library({'mirror.nj':njStrips(normals,true)})))
+    assert.deepEqual([...m.geometry.index.array],[0,2,1,1,2,3,4,5,6,5,7,6])
+    assert.equal(m.geometry.attributes.normal.getZ(0),1)
+    const ray=new Raycaster(new Vector3(-.25,.5,1),new Vector3(0,0,-1))
+    assert.equal(ray.intersectObject(m).length,2)
+  }
+})
+
 test('v5 projects keep the original NJ corner order on disk and restore edited UV splits alongside GJ parts',async t=>{
   // The writer checks for edited canvas textures even on an untextured mesh.
   globalThis.HTMLCanvasElement=class {}
   t.after(()=>delete globalThis.HTMLCanvasElement)
-  const lib=await library({'body.nj':njStrips(),'hat.gj':gj()})
-  const asset=ninjaAsset(lib,{...select(lib),parts:[partFor(lib,lib.items[1])]})
+  const lib=await library({'body.nj':njStrips(),'hat.gj':gj(),'mirror.nj':njStrips(true,true)})
+  const asset=ninjaAsset(lib,{...select(lib),parts:lib.items.slice(1).map(m=>partFor(lib,m))})
   const body=asset.meshes.find(m=>m.isSkinnedMesh)
   body.geometry=separateCorners(body.geometry,new Set([0]),new Set([2]))
   body.geometry.attributes.uv.setXY(8,.25,.5)
@@ -99,7 +109,8 @@ test('v5 projects keep the original NJ corner order on disk and restore edited U
   const reader=await projectReader(file)
   const saved=reader.document.stages[0].meshes
   const indices=s=>[...new Uint32Array(reader.get(s.index).slice().buffer)]
-  assert.deepEqual(indices(saved.find(s=>s.count===4)),[0,2,1,1,8,3,4,5,6,5,7,6])
+  assert.deepEqual(indices(saved.find(s=>s.vertices===9)),[0,2,1,1,8,3,4,5,6,5,7,6])
+  assert.deepEqual(indices(saved.find(s=>s.vertices===8)),[0,2,1,1,2,3,4,5,6,5,7,6])
   assert.deepEqual(indices(saved.find(s=>s.count===1)),[0,2,1])
   const restored=(await openProject(file)).asset
   for(const a of [asset,restored]){
