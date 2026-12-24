@@ -16,6 +16,7 @@ import {
   ArrowCounterClockwise,
   SlidersHorizontal,
   PencilSimpleLine,
+  MathOperations,
   Copy,
   CaretRight,
   X,
@@ -47,14 +48,16 @@ import {
   drag,
   Seg,
 } from './Controls.jsx'
+import { Arithmetic } from './Arithmetic.jsx'
 import { Grid, Music } from './Music.jsx'
 import { VariableTray, VariableEditor, Value } from './Variables.jsx'
-import { accepts, changeDefinition, display, types as variableTypes } from './adaptive.js'
+import { accepts, changeDefinition, display, numeric, types as variableTypes } from './adaptive.js'
 import { size, outputY } from './graph.js'
 
 const types = {
   play: ['Play', Play],
   set: ['Set variable', PencilSimpleLine],
+  arithmetic: ['Arithmetic', MathOperations],
   input: ['Variable', SlidersHorizontal],
   loop: ['Loop', Repeat],
   if: ['If', GitBranch],
@@ -71,7 +74,7 @@ function ports(n) {
       ['count', n.iterations?.variable, 62],
       ['exit', n.exitIf, n.iterations?.variable != null ? 109 : 83],
     ]
-  if (n.type === 'if')
+  if (n.type === 'if' || n.type === 'arithmetic')
     return [
       ['input', n.input, 64],
       ['rhs', n.rhs, 109],
@@ -81,11 +84,13 @@ function ports(n) {
 }
 function binding(n, v) {
   const input = v?.id
+  if (n.type === 'arithmetic') return { input }
   if (n.type === 'set') return { input, value: v?.default }
   if (n.type === 'if') return { input, value: v?.type === 'bool' ? true : 0, rhs: '', op: '==' }
   return { input, cases: v?.type === 'enum' ? v.options.map((o) => ({ value: o.id, next: null })) : [] }
 }
 function canBind(n, v) {
+  if (n.type === 'arithmetic') return numeric(v)
   if (n.type === 'switch') return v.type !== 'float'
   if (n.type === 'if') return v.type !== 'enum'
   return true
@@ -302,6 +307,7 @@ function Properties({ m }) {
             )}
           </>
         )}
+        {n.type === 'arithmetic' && <Arithmetic node={n} variables={a.variables} update={update} />}
         {n.type === 'set' && (
           <>
             <label>Variable</label>
@@ -631,6 +637,8 @@ export function Arrangement({ m }) {
     const id = uid(),
       node = { type, id, x: at.x, y: at.y }
     if (type === 'input') node.input = sample
+    if (type === 'arithmetic')
+      Object.assign(node, { input: a.variables.find(numeric)?.id, op: '+', value: 1 })
     if (type === 'set') Object.assign(node, binding(node, a.variables[0]))
     if (type === 'play') node.sample = sample || p.samples[0]?.id
     if (type === 'loop') Object.assign(node, { name: unique('Loop', nodes), iterations: 2 })
@@ -688,7 +696,7 @@ export function Arrangement({ m }) {
         const port =
           el?.closest('[data-port]')?.dataset.port ||
           (dest?.type === 'loop' ? (v.type === 'bool' ? 'exit' : 'count') : 'input')
-        const reject = () => m.toast('Connect to a compatible If, Switch, Loop or Set input')
+        const reject = () => m.toast('Connect to a compatible If, Switch, Loop, Set or Arithmetic input')
         if (!dest || !ports(dest).length || !canBind(dest, v)) return reject()
         let patch
         if (port === 'count') {
@@ -698,7 +706,7 @@ export function Arrangement({ m }) {
           if (v.type !== 'bool') return reject()
           patch = { exitIf: v.id }
         } else if (port === 'rhs') {
-          if (byId(a.variables, dest.input)?.type !== v.type) return reject()
+          if (dest.type !== 'arithmetic' && byId(a.variables, dest.input)?.type !== v.type) return reject()
           patch = { rhs: v.id }
         } else {
           if (dest.input === v.id) return
@@ -867,6 +875,14 @@ export function Arrangement({ m }) {
           )}
         </div>
         {node.type === 'input' && <BlockInput m={m} id={node.input} />}
+        {node.type === 'arithmetic' && (
+          <Arithmetic
+            inline
+            node={node}
+            variables={a.variables}
+            update={(props) => editFlow((g) => Object.assign(byId(g.nodes, node.id), props))}
+          />
+        )}
         {node.type === 'set' && (
           <div className="set-body" onPointerDown={(e) => e.stopPropagation()}>
             <span>{variable?.name || 'Choose variable'}</span>
@@ -989,7 +1005,7 @@ export function Arrangement({ m }) {
               className="menu"
               style={{
                 left: clamp(x + menu.x * z, 0, ref.current.clientWidth - 180),
-                top: clamp(y + menu.y * z, 0, ref.current.clientHeight - 285),
+                top: clamp(y + menu.y * z, 0, ref.current.clientHeight - 320),
               }}
               onPointerDown={(e) => e.stopPropagation()}
             >

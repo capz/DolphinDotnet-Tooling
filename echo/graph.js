@@ -7,6 +7,8 @@ export function size(node) {
     }
     case 'input':
       return [204, 94]
+    case 'arithmetic':
+      return [224, 248]
     case 'set':
       return [192, 166]
     case 'if':
@@ -30,6 +32,8 @@ export function outputY(node, index) {
       return size(node)[1] - (index ? 22 : 58)
     case 'switch':
       return 111 + 41 * index
+    case 'arithmetic':
+      return 224
     case 'set':
       return 141
     case 'play':
@@ -42,7 +46,8 @@ export function positionBankNodes(nodes) {
   let y = 45
   for (let i = 0; i < nodes.length; i += 5) {
     const row = nodes.slice(i, i + 5)
-    row.forEach((node, column) => Object.assign(node, { x: 36 + column * 230, y }))
+    const spacing = Math.max(230, ...row.map((node) => size(node)[0] + 26))
+    row.forEach((node, column) => Object.assign(node, { x: 36 + column * spacing, y }))
     y += Math.max(185, ...row.map((node) => size(node)[1])) + 33
   }
 }

@@ -177,7 +177,9 @@ static int skip_pcm_frames(BankPlayer *s, unsigned frames) {
     s->clock += n;
     left -= n;
   }
-  return !fuel || s->error ? -1 : (int)(frames - left);
+  return !fuel || (s->error && s->error != SB_ARITHMETIC_ERROR)
+             ? -1
+             : (int)(frames - left);
 }
 
 API(skip_frames) int skip_frames(unsigned frames) {

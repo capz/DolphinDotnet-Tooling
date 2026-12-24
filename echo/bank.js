@@ -1,5 +1,5 @@
 import { inputKind, operand, timings } from './adaptive.js'
-import { check, validate, opcodes, positions, sampleName } from './model.js'
+import { check, validate, arithmeticOps, opcodes, positions, sampleName } from './model.js'
 import { positionBankNodes } from './graph.js'
 import { pcmBytes, adxBytes } from './formats.js'
 
@@ -16,7 +16,7 @@ export function compileBank(p, audio, compression = 'PCM16', preview = false) {
     (a) =>
       (p.version === 2 && a.variables.length) ||
       a.grid ||
-      a.nodes.some((n) => n.music || ['set', 'input'].includes(n.type)) ||
+      a.nodes.some((n) => n.music || ['set', 'input', 'arithmetic'].includes(n.type)) ||
       a.variables.some((v) => inputKind(v) > 1 || v.min != null || v.max != null || v.description),
   )
   const defs = [],
@@ -99,6 +99,15 @@ export function compileBank(p, audio, compression = 'PCM16', preview = false) {
           break
         case 'input':
           row.push(variable(n.input))
+          break
+        case 'arithmetic':
+          row.push(
+            variable(n.input),
+            arithmeticOps.indexOf(n.op),
+            bits(n.value ?? 0),
+            dest(n.next),
+            n.rhs ? variable(n.rhs) + 1 : 0,
+          )
           break
         case 'set':
           row.push(
@@ -295,6 +304,15 @@ export function readBank(data, codec, source) {
           break
         case 'input':
           n.input = variable(at(1)).id
+          break
+        case 'arithmetic':
+          Object.assign(n, {
+            input: variable(at(1)).id,
+            op: arithmeticOps[at(2)],
+            value: f(t + 3),
+            next: dest(4),
+            rhs: at(5) ? variable(at(5) - 1).id : undefined,
+          })
           break
         case 'set':
           Object.assign(n, { input: variable(at(1)).id, value: val(t + 2), next: dest(3) })

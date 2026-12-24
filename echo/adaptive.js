@@ -154,7 +154,7 @@ export function checkMusic(a, samples) {
       if (t?.type === 'if') {
         target(t.yes)
         target(t.no)
-      } else if (t?.type === 'set') target(t.next)
+      } else if (t?.type === 'set' || t?.type === 'arithmetic') target(t.next)
       else if (t?.type === 'switch') {
         t.cases.forEach((c) => target(c.next))
         target(t.default)

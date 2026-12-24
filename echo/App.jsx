@@ -122,7 +122,7 @@ function App() {
       project.arrangements.some(
         (a) =>
           a.grid ||
-          a.nodes.some((n) => n.music || ['set', 'input'].includes(n.type)) ||
+          a.nodes.some((n) => n.music || ['set', 'input', 'arithmetic'].includes(n.type)) ||
           a.variables.some((v) => !['bool', 'number'].includes(v.type)),
       )
     )
@@ -693,8 +693,9 @@ function App() {
                 Scroll to zoom, Alt-drag to pan. Double-click a Play node to audition.
                 <h3>Arrangement</h3>Drag an output to a block or empty space. Click the canvas to rename the
                 arrangement. Drag a variable onto the canvas and wire its blue square to any number of
-                compatible inputs. Set variable writes a value and follows Next immediately. Mint follows the
-                playing route. Reset live values restores saved defaults.
+                compatible inputs. Set variable and Arithmetic update a live value and follow Next
+                immediately. Choose +, −, × or ÷ on Arithmetic to update A using a number or a variable at Y.
+                Mint follows the playing route. Reset live values restores saved defaults.
                 <h3>Files</h3>Ctrl+O opens audio. Select paired files together. Ctrl+S saves an .echoproj
                 alongside its source. Ctrl+E exports a standalone bank.
                 <small>

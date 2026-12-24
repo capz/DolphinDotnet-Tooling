@@ -1264,11 +1264,39 @@ tbody tr:hover {
 .node .outlet:hover {
   background: white;
 }
+.node.arithmetic .inlet,
 .node.set .inlet,
 .node.switch .inlet,
 .node.if .inlet,
 .node.loop .inlet {
   top: 14px;
+}
+.arithmetic-body {
+  grid-template-columns: minmax(0, 1fr);
+  display: grid;
+  grid-template-rows: 44px 44px 42px 34px;
+  padding: 1px 13px;
+  align-items: center;
+  cursor: default;
+  color: #8bcfff;
+}
+.arithmetic-body .row label {
+  flex: 0 0 24px;
+}
+.arithmetic-body span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.arithmetic-body input {
+  color: var(--fg);
+}
+.seg.operators button {
+  font-size: 19px;
+  line-height: 1;
+  padding: 6px;
+  font-weight: 580;
 }
 .set-body {
   display: grid;
