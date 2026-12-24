@@ -22,7 +22,7 @@ While playing or paused, drag the purple slider in the toolbar. For a precise ju
 
 - **Samples** uses positions in the source, limited to the playing range. Drag the time ruler along the top of the waveform to scrub without changing the selection. The waveform below the ruler still selects ranges.
 - **Arrangement** uses elapsed time from the start of the flow. Finite arrangements use the expected duration of the current route. Open-ended arrangements start with a one-minute slider that grows with playback. You can type a later time directly. Drag the mint bar in **Playback** to change the current clip's position while keeping the arrangement clock. This ends the current fade and recalculates any pending cue.
-- Seeking reconstructs the session’s live inputs, Set operations, loop passes, exits and crossfades. A new input or clip scrub after rewinding replaces later gestures. These gestures stay in the current preview session. If a jump goes past End or exceeds the graph decision budget, the previous playback position remains available.
+- Seeking reconstructs the session’s live inputs, Set and Arithmetic operations, loop passes, exits and crossfades. A new input or clip scrub after rewinding replaces later gestures. These gestures stay in the current preview session. If a jump goes past End or exceeds the graph decision budget, the previous playback position remains available.
 
 ![Seeking within the sample ruler](docs/seek-sample.png)
 
@@ -37,6 +37,7 @@ Use **+** beside the arrangement picker on the canvas to add a flow. Click the c
 | Play | Play once and follow Next, or sustain a segment or synchronized variant until a decision changes the destination. |
 | Variable | Supply the live value to any number of compatible inputs. This block has no control-flow connections. |
 | Set variable | Write the selected value and immediately follow Next without consuming a sample frame. |
+| Arithmetic | Compute A + Y, A − Y, A × Y or A ÷ Y, store the result in A and immediately follow Next. |
 | If | Compare a Boolean, integer or float with a literal or compatible variable. Follow True or False. |
 | Switch | Take the matching enum, integer or Boolean case, or Default. Legacy Number inputs keep single precision. |
 | Loop | Enter Body unless the count is zero. Choose a fixed number of total passes, an integer or legacy Number variable or Infinite. |
@@ -47,25 +48,33 @@ Use **+** beside the arrangement picker on the canvas to add a flow. Click the c
 
 In the right half of the tray, choose **New variable**. Give it a unique name, a type, a default and optionally a description. Integers and floats accept minimum and maximum values. An enum needs at least one named option. Select a variable to edit its definition or change its **Live preview** value. A rename keeps all connections. Remove dependent bindings, cases and Variable blocks before deleting a referenced definition or changing its type.
 
-Drag a variable onto the canvas. Drag its blue square to an If, Switch, Loop or Set variable input. Repeat from that same square for each additional input. The inspector can set the same bindings directly. Round sockets carry control flow. Choose **Add node → Set variable**, pick its variable and literal value, then connect **Next**. Every control-flow cycle needs audio progress.
+Drag a variable onto the canvas. Drag its blue square to an If, Switch, Loop, Set variable or Arithmetic input. Repeat from that same square for each additional input. The inspector can set the same bindings directly. Round sockets carry control flow. Choose **Add node → Set variable**, pick its variable and literal value, then connect **Next**. Every control-flow cycle needs audio progress.
 
 ![One Boolean feeds two If blocks](docs/adaptive-fanout.png)
 
-Live edits and Set writes leave saved defaults unchanged. **Reset live values** restores the saved defaults. **Stop** and changing arrangements clear preview overrides. Use **Apply changes** to save an edited default to the project. Numbers use single precision. Integers range from −16,777,215 to 16,777,215 and loop counts must be nonnegative.
+Live edits, Set and Arithmetic writes leave saved defaults unchanged. **Reset live values** restores the saved defaults. **Stop** and changing arrangements clear preview overrides. Use **Apply changes** to save an edited default to the project. Numbers use single precision. Integers range from −16,777,215 to 16,777,215 and loop counts must be nonnegative.
 
 - Toggle a Boolean, type a numeric value or use the slider for a bounded range. An If can compare two inputs of the same type.
 - Select an enum option in the inspector or choose a Switch row on the graph. Lavender shows the selection and mint shows the route taken. Wire each case and **Default**. An unlisted value follows Default. Legacy Number and Boolean controls can also choose a reachable Default value.
 
 Changing the loop total preserves completed passes. The countdown includes the current pass. **Exit loop** or a true exit variable takes Done at the end of the pass, so an outro can play. **Stop** ends immediately. **Space** plays or pauses when the canvas has focus. Preview runs the SDK renderer compiled to WebAssembly using decoded PCM. Reopen an exported bank to hear the encoded audio.
 
+### Arithmetic
+
+Choose **Add node → Arithmetic**. Wire a numeric variable to **A** or select **Target variable** in the inspector. Click **+**, **−**, **×** or **÷** on the block or in the inspector. Both controls show the current operator and the formula updates as you edit.
+
+Enter a signed number for **Y** or wire another numeric variable to its blue socket. Choose **Fixed value** under **Operand** to return to a number. Connect **Next** to the next block. For example, [multiplying Score by −3](docs/arithmetic-fixed.png) changes 20 to −60. [Adding Bonus](docs/arithmetic-playing.png) changes 20 to 25 and leaves Bonus at 5.
+
+Echo rejects a fixed zero divisor. If a wired divisor is zero, the result exceeds the allowed range or an integer would receive a fraction, playback reports the skipped write, leaves A unchanged and follows Next. These writes consume no audio frames.
+
 ### Adaptive music
 
 Use ranges within one recording, or choose **Add audio** in **Bank samples** to append up to 32 additional ADX or WAV files. Echo converts them to the first recording’s rate and channel layout. The combined decoded audio can occupy up to 256 MiB in the editor. Keep the original sources beside the project with distinct filenames. Echo verifies their hashes on reopen. Bank export combines the streams in a single payload. The original files stay untouched.
 
 1. Drag samples onto the canvas. Select each Play and set **Playback**. Entry is an offset in decoded frames from the start of its range. Loop start, exclusive loop end and cues count from that entry. Match the linked sample loop or choose **Override linked loop**.
-2. Connect each repeating Play’s **Next** to a decision path through If, Switch or Set variable. Return each choice to a Play or End. Returning to the current Play keeps it running. A regular **Once** Play can serve as an intro, bridge or outro.
+2. Connect each repeating Play’s **Next** to a decision path through If, Switch, Set variable or Arithmetic. Return each choice to a Play or End. Returning to the current Play keeps it running. A regular **Once** Play can serve as an intro, bridge or outro.
 3. Choose the timing and blend on the outgoing Play. **Immediate** uses the next unrendered audio block. **Next beat** and **Next bar** use the arrangement tempo grid with BPM, beats per bar and a frame origin. **Custom cue** needs a named cue inside the repeating region and wraps to the next pass if needed. ADX loop metadata supplies no tempo or musical cues.
-4. Choose **Hard switch** or **Crossfade**. The linear fade uses complementary gains so identical signals stay at unity. Enter a duration in frames that fits both passages. Preview shows the pending destination and remaining time. Latest valid input wins until the boundary is rendered. Set writes on a pending route commit there. A running fade finishes before another change starts.
+4. Choose **Hard switch** or **Crossfade**. The linear fade uses complementary gains so identical signals stay at unity. Enter a duration in frames that fits both passages. Preview shows the pending destination and remaining time. Latest valid input wins until the boundary is rendered. Set and Arithmetic writes on a pending route commit there. A running fade finishes before another change starts.
 
 **Try the Forest examples** by running `python3 echo/tests/forest.py Forest` and opening the generated `Forest.echoproj` and `Forest.wav` together.
 

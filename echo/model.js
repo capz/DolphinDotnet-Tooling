@@ -5,7 +5,9 @@ export function check(value, message) {
 }
 export const uid = () => crypto.randomUUID()
 export const positions = ['==', '!=', '<', '<=', '>', '>=']
-export const opcodes = ['end', 'play', 'if', 'switch', 'loop', 'endPass', 'set', 'input']
+// The array indices are the on-disk DNB2 operator and node codes.
+export const arithmeticOps = ['+', '-', '*', '/']
+export const opcodes = ['end', 'play', 'if', 'switch', 'loop', 'endPass', 'set', 'input', 'arithmetic']
 export const numberOK = (n) => Number.isFinite(n) && Number.isFinite(Math.fround(n))
 export const countOK = (n) => Number.isInteger(n) && n >= 0 && n <= 16777215
 export const sampleName = (s) => s.name || 'Loop ' + s.id.slice(0, 8)
@@ -95,6 +97,7 @@ export function imported(source, audio, markers = [], defaultLoop = null) {
 export function outputs(n) {
   switch (n.type) {
     case 'set':
+    case 'arithmetic':
     case 'play':
       return [['next', 'Next', n.next]]
     case 'loop':
@@ -174,6 +177,14 @@ export function validateGraph(a, samples) {
     for (const [, label, to] of outputs(n))
       check(ids.has(to) && ids.get(to).type !== 'input', 'Connect ' + n.type + ' / ' + label)
     const variable = vars.get(n.input)
+    if (n.type === 'arithmetic') {
+      check(numeric(variable), 'Select a numeric target for Arithmetic')
+      if (n.rhs) check(numeric(vars.get(n.rhs)), 'Choose a numeric operand for Arithmetic')
+      else {
+        check(numberOK(n.value), 'Enter a finite number for Arithmetic')
+        check(n.op !== '/' || Math.fround(n.value) !== 0, 'Arithmetic cannot divide by zero')
+      }
+    }
     if (n.type === 'set' || n.type === 'input') {
       check(variable, 'Select a variable for ' + n.type)
       if (n.type === 'set') check(accepts(variable, n.value), 'Invalid Set value for ' + variable.name)
@@ -335,6 +346,13 @@ export function checkDraft(p) {
           'Invalid adaptive Play settings',
         )
       check(opcodes.includes(n.type) && Number.isFinite(n.x) && Number.isFinite(n.y), 'Invalid graph node')
+      if (n.type === 'arithmetic')
+        check(
+          arithmeticOps.includes(n.op) &&
+            (n.rhs == null || typeof n.rhs === 'string') &&
+            (n.value == null || numberOK(n.value)),
+          'Invalid Arithmetic operator or operand',
+        )
       if (n.type === 'switch')
         check(
           Array.isArray(n.cases) &&

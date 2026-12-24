@@ -376,3 +376,146 @@ test('local clip scrubs keep arrangement time and move a pending custom cue', ()
   assert.deepEqual(play(6), [1045, 1046, 1047, 1048, 1049, 3000])
   assert(!timeline.record({ clip: 2000 }))
 })
+
+function arithmetic(p, props) {
+  const a = p.arrangements[0]
+  a.nodes.push({
+    id: 'math',
+    type: 'arithmetic',
+    x: 0,
+    y: 200,
+    input: 'count',
+    op: '+',
+    value: -1,
+    next: 'choose',
+    ...props,
+  })
+  a.start = 'math'
+}
+
+test('Arithmetic writes A once before frame zero and preserves the operator and bindings in DNB2', () => {
+  for (const [props, index, result] of [
+    [{ op: '+' }, 2, 1],
+    [{ op: '-' }, 2, 3],
+    [{ op: '*', value: 1.5 }, 2, 3],
+    [{ op: '/', value: 2 }, 2, 1],
+    [{ op: '/', rhs: 'count' }, 2, 1],
+    [{ op: '*', input: 'gain', rhs: 'count' }, 3, 0.5],
+  ]) {
+    const p = score()
+    arithmetic(p, props)
+    const e = play(p)
+    assert.deepEqual(e.render(2), [1000, 1001])
+    assert.equal(e.input_value(index), result)
+    assert.equal(e.input_value(index === 3 ? 2 : 3), index === 3 ? 2 : 0.25)
+    const copy = readBank(e.bank, engine(module), 'math.dndsound')
+    const n = copy.project.arrangements[0].nodes.at(-1)
+    assert.equal(n.input, props.input ?? 'count')
+    assert.equal(n.op, props.op)
+    assert.equal(n.rhs, props.rhs)
+    assert.equal(n.value, props.value ?? -1)
+    assert.deepEqual(compileBank(copy.project, copy.audio), e.bank)
+  }
+})
+
+test('Arithmetic validates operators, numeric references and fixed divisors', () => {
+  for (const props of [
+    { op: '%' },
+    { input: 'combat' },
+    { rhs: 'level' },
+    { rhs: 'missing' },
+    { value: Infinity },
+    { op: '/', value: 0 },
+    { op: '/', value: 1e-49 },
+  ]) {
+    const p = score()
+    arithmetic(p, props)
+    assert.throws(() => compileBank(p, audio), /Arithmetic/)
+  }
+  const p = score()
+  arithmetic(p, { rhs: 'gain' })
+  const a = p.arrangements[0]
+  for (const id of ['gain', 'count']) assert.throws(() => changeDefinition(a, id, null), /Disconnect/)
+  const bank = compileBank(p, audio)
+  const offset = 64 + p.samples.length * 20 + 24 + a.variables.length * 12 + (a.nodes.length - 1) * 32
+  for (const [word, value] of [
+    [1, 0],
+    [2, 4],
+    [4, a.nodes.length],
+    [5, 2],
+    [5, 100],
+  ]) {
+    const invalid = bank.slice()
+    new DataView(invalid.buffer).setUint32(offset + word * 4, value)
+    assert.throws(() => engine(module).open(invalid, 0))
+  }
+})
+
+test('A failed Arithmetic write preserves A and follows Next during playback and seeks', () => {
+  for (const props of [
+    { value: 2 },
+    { op: '/', value: 3 },
+    { op: '/', rhs: 'gain' },
+    { op: '*', value: 3e38 },
+  ]) {
+    const p = score()
+    arithmetic(p, props)
+    const { timeline, wasm, play } = session(p)
+    if (props.rhs) timeline.record([[3, 0]])
+    assert.deepEqual(play(1), [1000])
+    assert.equal(wasm.input_value(2), 2)
+    assert.equal(wasm.info(10), 3)
+    assert.ok(timeline.jump(50))
+    assert.deepEqual(play(1), [1050])
+    assert.equal(wasm.input_value(2), 2)
+  }
+})
+
+test('Pending Arithmetic commits exactly once at the beat, including after a rewind', () => {
+  const p = score(false, 'Next beat')
+  arithmetic(p, { next: 'Battle', value: 1 })
+  const a = p.arrangements[0]
+  a.start = 'choose'
+  a.nodes[0].yes = 'math'
+  const { timeline, wasm, play } = session(p)
+  play(1)
+  timeline.record([[0, 1]])
+  play(20)
+  timeline.record([[0, 0]])
+  play(20)
+  assert.equal(wasm.input_value(2), 2)
+  timeline.record([[0, 1]])
+  play(3959)
+  assert.equal(wasm.input_value(2), 2)
+  const audio = play(100)
+  assert.equal(wasm.input_value(2), 3)
+  assert.ok(timeline.jump(3999))
+  assert.equal(wasm.input_value(2), 2)
+  play(1)
+  assert.deepEqual(play(100), audio)
+  assert.equal(wasm.input_value(2), 3)
+  assert.equal(wasm.info(10), 0)
+})
+
+test('A canceled division by zero reports no warning, a committed one still enters Play', () => {
+  const p = score(false, 'Next beat')
+  arithmetic(p, { next: 'Battle', op: '/', rhs: 'gain' })
+  const a = p.arrangements[0]
+  a.start = 'choose'
+  a.nodes[0].yes = 'math'
+  const { timeline, wasm, play } = session(p)
+  play(1)
+  timeline.record([[3, 0], [0, 1]])
+  play(19)
+  timeline.record([[0, 0]])
+  play(3981)
+  assert.equal(wasm.info(10), 0)
+  assert.equal(wasm.info(0), 1)
+  timeline.record([[0, 1]])
+  play(3999)
+  assert.equal(wasm.info(10), 0)
+  play(1)
+  assert.equal(wasm.info(10), 3)
+  assert.equal(wasm.input_value(2), 2)
+  assert.equal(wasm.info(0), 3)
+})

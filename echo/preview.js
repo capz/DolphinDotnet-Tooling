@@ -111,11 +111,15 @@ export class Preview {
         }) => {
           if (stopped()) return
           if (seekError) return this.fail(new Error(seekError))
-          if (v[10] && !error) {
+          if (v[10] && error !== v[10]) {
             error = v[10]
             this.fail(
               new Error(
-                error === 1 ? 'Check arrangement routing and decision limits' : 'Audio decoder failed',
+                error === 3
+                  ? 'Arithmetic skipped a write. Check the divisor, numeric type and target range.'
+                  : error === 1
+                    ? 'Check arrangement routing and decision limits'
+                    : 'Audio decoder failed',
               ),
             )
           }
