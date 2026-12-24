@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {Vector3} from 'three'
+import {FrontSide,Raycaster,Vector3} from 'three'
+import {ninjaAsset} from '../src/assets.js'
+import {separateCorners} from '../src/polygon.js'
+import {projectReader} from '../src/projectFormat.js'
+import {openProject,saveProject} from '../src/projects.js'
 import {compactStage} from '../src/ninja/stage.js'
 import {orientation} from '../src/ninja/motion.js'
 import {plan} from '../src/ninja/batch.js'
@@ -8,7 +12,7 @@ import {Reader,decompress} from '../src/ninja/binary.js'
 import {textureDirectory,pixels} from '../src/ninja/textures.js'
 import {catalog,ofKind,defaults} from '../src/ninja/catalog.js'
 import {buildScene,partFor} from '../src/ninja/scene.js'
-import {gx,gj,njm,weighted,stage,archive,prs,wrapper} from './ninjaFixtures.js'
+import {gx,gj,njm,njStrips,weighted,stage,archive,prs,wrapper} from './ninjaFixtures.js'
 
 const library=inputs=>catalog(Object.entries(inputs).map(([name,b])=>new File([b],name)))
 const select=lib=>defaults(lib,ofKind(lib,'model')[0])
@@ -67,9 +71,61 @@ test('Euler spin, compact key, WXYZ quaternion and rate override',async()=>{
     assert.equal(clip.tracks[0].name,'Node_0.quaternion')
   }
 })
+test('signed NJ strips face outwards on even and odd triangles with authored or generated normals',async()=>{
+  for(const normals of [true,false]){
+    const m=mesh(build(await library({'body.nj':njStrips(normals)})))
+    assert.equal(m.material.side,FrontSide)
+    const g=m.geometry
+    assert.deepEqual([...g.index.array],[0,1,2,1,3,2,4,6,5,5,6,7])
+    for(let i=0;i<g.attributes.normal.count;i++)assert.equal(g.attributes.normal.getZ(i),1)
+    for(const x of [.25,.75]){
+      const ray=z=>new Raycaster(new Vector3(x,.5,z),new Vector3(0,0,-z))
+      assert.equal(ray(1).intersectObject(m).length,2)
+      assert.equal(ray(-1).intersectObject(m).length,0)
+    }
+  }
+})
+
+test('baked reflections reverse NJ faces once and preserve v5 corner order',async()=>{
+  for(const normals of [true,false]){
+    const m=mesh(build(await library({'mirror.nj':njStrips(normals,true)})))
+    assert.deepEqual([...m.geometry.index.array],[0,2,1,1,2,3,4,5,6,5,7,6])
+    assert.equal(m.geometry.attributes.normal.getZ(0),1)
+    const ray=new Raycaster(new Vector3(-.25,.5,1),new Vector3(0,0,-1))
+    assert.equal(ray.intersectObject(m).length,2)
+  }
+})
+
+test('v5 projects keep the original NJ corner order on disk and restore edited UV splits alongside GJ parts',async t=>{
+  // The writer checks for edited canvas textures even on an untextured mesh.
+  globalThis.HTMLCanvasElement=class {}
+  t.after(()=>delete globalThis.HTMLCanvasElement)
+  const lib=await library({'body.nj':njStrips(),'hat.gj':gj(),'mirror.nj':njStrips(true,true)})
+  const asset=ninjaAsset(lib,{...select(lib),parts:lib.items.slice(1).map(m=>partFor(lib,m))})
+  const body=asset.meshes.find(m=>m.isSkinnedMesh)
+  body.geometry=separateCorners(body.geometry,new Set([0]),new Set([2]))
+  body.geometry.attributes.uv.setXY(8,.25,.5)
+  const file=await saveProject(asset,null,{tab:7,index:0,left:0})
+  const reader=await projectReader(file)
+  const saved=reader.document.stages[0].meshes
+  const indices=s=>[...new Uint32Array(reader.get(s.index).slice().buffer)]
+  assert.deepEqual(indices(saved.find(s=>s.vertices===9)),[0,2,1,1,8,3,4,5,6,5,7,6])
+  assert.deepEqual(indices(saved.find(s=>s.vertices===8)),[0,2,1,1,2,3,4,5,6,5,7,6])
+  assert.deepEqual(indices(saved.find(s=>s.count===1)),[0,2,1])
+  const restored=(await openProject(file)).asset
+  for(const a of [asset,restored]){
+    const g=a.meshes.find(m=>m.isSkinnedMesh).geometry
+    assert.deepEqual([...g.index.array],[0,1,2,1,3,8,4,6,5,5,6,7])
+    assert.equal(g.attributes.uv.getX(8),.25)
+    assert.equal(g.attributes.position.getY(8),1)
+    assert.deepEqual([...a.meshes.find(m=>!m.isSkinnedMesh).geometry.index.array],[0,2,1])
+  }
+})
+
 test('Ninja weighted strips retain both joint influences',async()=>{
   const lib=await library({'mesh.nj':weighted()})
   const m=mesh(build(lib))
+  assert.deepEqual([...m.geometry.index.array],[0,1,2])
   assert.equal(m.skeleton.bones.length,2)
   assert.ok(Math.abs(m.geometry.attributes.skinWeight.getX(0)-128/255)<1e-6)
   assert.equal(m.geometry.attributes.skinIndex.getY(0),1)
@@ -121,6 +177,7 @@ test('REL model roots, relocation checks and absolute motion library entries',as
   const lib=await library({'mesh.rel':rel,'motion.rel':clips})
   const scene=build(lib)
   assert.equal(scene.clips.length,2)
+  assert.deepEqual([...mesh(scene).geometry.index.array],[0,1,2])
   assert.equal(mesh(scene).skeleton.bones.length,2)
   v.setUint16(488,65535)
   await assert.rejects(library({'bad.rel':rel}),/offset/)

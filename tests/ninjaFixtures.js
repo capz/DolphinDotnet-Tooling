@@ -60,6 +60,23 @@ export function njm(mask=1,compact=false){
   }
   return wrapper('NMDM',b)
 }
+// The same +Z square in two NJ strips with opposite starting orders.
+export function njStrips(normals=true,mirrored=false){
+  const {u,h,f,b}=buffer(256)
+  u(0,mirrored?3:7);u(4,64);u(64,100);u(68,224)
+  if(mirrored){f(32,-1);f(36,1);f(40,1)}
+  const stride=normals?24:12
+  u(100,(1+stride)<<16|(normals?41:34));h(104,4)
+  for(let i=0;i<4;i++){
+    const p=108+i*stride
+    f(p,i%2);f(p+4,i>>1)
+    if(normals)f(p+20,1)
+  }
+  u(108+stride*4,255)
+  const strips=[64,11,2,4,0,1,2,3,-4,1,0,3,2,255]
+  strips.forEach((value,i)=>h(224+2*i,value))
+  return wrapper('NJCM',b)
+}
 export function weighted(){
   const {u,h,f,b}=buffer(640)
   u(0,7);u(4,112);u(44,56);u(56,7);u(60,136)
@@ -68,7 +85,7 @@ export function weighted(){
     u(p,22<<16|phase<<8|44);h(p+4,3)
     for(let i=0;i<3;i++){
       const v=p+8+28*i
-      f(v,i===2?1:0);f(v+4,i===1?1:0);f(v+20,1);u(v+24,w<<16|i)
+      f(v,i===1?1:0);f(v+4,i===2?1:0);f(v+20,1);u(v+24,w<<16|i)
     }
     u(p+92,255)
   }

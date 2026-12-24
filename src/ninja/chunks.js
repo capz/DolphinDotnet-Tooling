@@ -119,6 +119,7 @@ function polygons(ctx,parent,cache,lists,normalMatrix,state,p,depth=0){
         check(p<=end,'Truncated Ninja strip.')
         out.vertex({uv:coords,normal,color,position:v.position.toArray(),skin:v.skin})
       }
+      // A positive NJ strip starts counterclockwise. Its sign reverses only the starting order.
       out.triangles(152,Math.abs(n),n<0)
     }
     check(p<=end,'Truncated Ninja strips.')
