@@ -4,9 +4,10 @@ import {FBXLoader} from 'three/addons/loaders/FBXLoader.js'
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {catalog,defaults,ofKind} from './ninja/catalog.js'
+import {compactStage} from './ninja/stage.js'
 import {buildScene} from './ninja/scene.js'
 import {zipSync} from 'fflate'
-import {makeDemo} from './demo'
+import {makeDemo} from './demo.js'
 import {preserveSkinWeights,previewSkin,exportSkin} from './skinWeights.js'
 import {exportBatch} from './exportBatch.js'
 import {applyRig,bonesOf,nameTargets} from './rig.js'
@@ -14,7 +15,7 @@ import {decodeTints,tintExtension} from './tints.js'
 import {decodeFit,eyeExtension} from './eyeProfile.js'
 
 export const slots={map:'Base color',normalMap:'Normal',roughnessMap:'Roughness',metalnessMap:'Metallic',aoMap:'Occlusion',emissiveMap:'Emission',alphaMap:'Alpha'}
-export const bridge=window.chrome?.webview
+export const bridge=globalThis.window?.chrome?.webview
 const basename=s=>s.split(/[\\/]/).pop()
 export function indexScene(root,name,clips=[],demo=false){
   nameTargets(root,clips)
@@ -96,7 +97,13 @@ export async function readAsset(files,ninjaConfig){
   const file=files.find(f=>/\.(glb|fbx)$/i.test(f.name))
   if(!file){
     const lib=await catalog(files),model=ofKind(lib,'model')[0]
-    if(!model)throw Error('Include a model with the texture or motion library.')
+    if(!model){
+      const banks=ofKind(lib,'texture')
+      const bank=banks.find(x=>x.bank)||banks[0]
+      if(bank&&!lib.issues.length&&!ofKind(lib,'motion').length)
+        return ninjaAsset(lib,{model:'',texture:bank.id})
+      throw Error(lib.issues[0]||'Include a model with the motion library.')
+    }
     return ninjaAsset(lib,defaults(lib,model))
   }
   const manager=new T.LoadingManager()
@@ -169,6 +176,7 @@ export async function readAsset(files,ninjaConfig){
 export async function exportGlb(asset,idx=null,game=false,limit=Infinity,approximate=false,report={}){
   const scene=scopedScene(asset,idx)
   const animations=applyRig(scene,asset.clips,asset.rig)
+  if(game&&asset.ninja)compactStage(scene,animations)
   scene.traverseVisible(o=>{
     if(!o.isMesh)return
     const original=o.geometry

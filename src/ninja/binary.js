@@ -3,7 +3,8 @@ export function check(ok,message){
   if(!ok)throw new Error(message)
 }
 export class Reader{
-  constructor(bytes){
+  constructor(bytes,little=false){
+    this.little=little
     this.bytes=bytes
     this.size=bytes.length
     this.view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length)
@@ -12,14 +13,14 @@ export class Reader{
     check(Number.isSafeInteger(p)&&p>=0&&n>=0&&p+n<=this.size,'Truncated block or invalid offset at '+p+'.')
     return p
   }
-  slice(p,n){this.range(p,n);return new Reader(this.bytes.subarray(p,p+n))}
+  slice(p,n){this.range(p,n);return new Reader(this.bytes.subarray(p,p+n),this.little)}
   u8(p){return this.view.getUint8(this.range(p,1))}
-  u16(p){return this.view.getUint16(this.range(p,2))}
-  i16(p){return this.view.getInt16(this.range(p,2))}
-  u32(p,le=false){return this.view.getUint32(this.range(p,4),le)}
-  i32(p){return this.view.getInt32(this.range(p,4))}
+  u16(p){return this.view.getUint16(this.range(p,2),this.little)}
+  i16(p){return this.view.getInt16(this.range(p,2),this.little)}
+  u32(p,le=this.little){return this.view.getUint32(this.range(p,4),le)}
+  i32(p){return this.view.getInt32(this.range(p,4),this.little)}
   float(p){
-    const value=this.view.getFloat32(this.range(p,4))
+    const value=this.view.getFloat32(this.range(p,4),this.little)
     check(Number.isFinite(value),'Non-finite Ninja coordinate.')
     return value
   }
@@ -73,18 +74,28 @@ export function decompress(r,expected=0,limit=64*MiB){
 }
 
 export function* bml(r){
+  if(r.u32(4)>2048)r=new Reader(r.bytes,true)
   const count=r.u32(4)
-  check(count>0&&count<=31,'Invalid GameCube BML directory.')
-  let p=2048
+  check(count>0&&count<=2048,'Invalid GameCube BML directory.')
+  let p=Math.ceil((count+1)/32)*2048
+  // Embedded packs use 32-byte blocks. Some loose archives use DVD sector
+  // alignment with the same header flags. Verify the complete layout.
+  const length=alignment=>{
+    let end=p
+    for(let i=1;i<=count;i++)for(const d of [32,44])
+      end=Math.ceil((end+r.u32(i*64+d))/alignment)*alignment
+    return end
+  }
+  const alignment=length(32)!==r.size&&length(2048)===r.size?2048:32
   for(let i=0;i<count;i++){
     const at=64+i*64,name=r.name(at,32)
     check(name&&!/[\\/]/.test(name),'Invalid BML member name.')
     for(const delta of [32,44]){
       const packed=r.u32(at+delta),size=r.u32(at+(delta===32?40:48))
       if(delta===44&&!packed&&!size)continue
-      check(packed&&size,'Invalid BML member size.')
+      check(packed&&(size||!r.u8(8)),'Invalid BML member size.')
       yield {name:delta===32?name:name.replace(/\.[^.]*$/,'')+'.gvm',data:r.slice(p,packed),size,member:i}
-      p=Math.ceil((p+packed)/32)*32
+      p=Math.ceil((p+packed)/alignment)*alignment
     }
   }
 }

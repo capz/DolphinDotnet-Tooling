@@ -1,5 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {Vector3} from 'three'
+import {compactStage} from '../src/ninja/stage.js'
+import {orientation} from '../src/ninja/motion.js'
+import {plan} from '../src/ninja/batch.js'
 import {Reader,decompress} from '../src/ninja/binary.js'
 import {textureDirectory,pixels} from '../src/ninja/textures.js'
 import {catalog,ofKind,defaults} from '../src/ninja/catalog.js'
@@ -44,7 +48,7 @@ test('BML discovers inline PRS textures and linked motion, preserving winding an
   const s=build(lib),m=mesh(s)
   assert.deepEqual(s.issues,[])
   assert.deepEqual([...m.geometry.index.array],[0,2,1])
-  assert.equal(m.geometry.attributes.uv.getY(1),0)
+  assert.equal(m.geometry.attributes.uv.getY(1),1)
   assert.equal(s.clips[0].duration,1)
   assert.equal(s.clips[0].tracks[0].values[3],2)
 })
@@ -139,4 +143,96 @@ test('bad binding cannot attach a motion to an unrelated hierarchy',async()=>{
   const s=build(lib)
   assert.equal(s.clips.length,0)
   assert.match(s.issues.join(' '),/skipped/)
+})
+
+test('Euler order follows the node flag, with automatic compact and full key widths',async()=>{
+  const rotate=flags=>new Vector3(0,1,0).applyQuaternion(orientation([16384,0,16384],flags))
+  assert.ok(rotate(0).distanceTo(new Vector3(0,0,1))<1e-6)
+  assert.ok(rotate(32).distanceTo(new Vector3(-1,0,0))<1e-6)
+  const lib=await library({'a.gj':gj(),'short.njm':njm(2,true),'long.njm':njm(2)})
+  assert.deepEqual(build(lib).clips.map(c=>c.tracks[0].times.length),[17,65])
+})
+
+test('different joint-local rest positions are combined in model space',async()=>{
+  const bytes=weighted(),v=new DataView(bytes.buffer)
+  v.setUint32(8+56,6)
+  v.setFloat32(8+56+8,2)
+  const scene=build(await library({'body.nj':bytes}))
+  const g=mesh(scene).geometry
+  assert.ok(Math.abs(g.attributes.position.getX(0)-254/255)<1e-6)
+  assert.ok(scene.issues.some(s=>s.includes('bind pose')))
+  v.setUint32(8+160+8+24,0)
+  v.setUint32(8+260+8+24,255<<16)
+  const single=mesh(build(await library({'body.nj':bytes}))).geometry
+  assert.equal(single.attributes.position.getX(0),2)
+  assert.equal(single.attributes.skinWeight.getX(0),1)
+})
+
+test('loose GVR banks use explicit slot order or texture list names',async()=>{
+  const images={'0132_skin.gvr':gx(6),'0000_shirt.gvr':gx(0)}
+  const lib=await library({'body.gj':gj(),...images})
+  assert.equal(mesh(build(lib)).material.map.name,'skin')
+  const table=new Uint8Array(28),v=new DataView(table.buffer)
+  v.setUint32(0,8,true);v.setUint32(4,1,true);v.setUint32(8,20,true)
+  table.set(new TextEncoder().encode('shirt'),20)
+  const named=await library({'body.gj':new Uint8Array([...wrapper('GJTL',table),...gj()]),...images})
+  assert.equal(mesh(build(named)).material.map.name,'shirt')
+  const exact=await library({'body.gj':gj(),'body.gvm':gx(6),'body_alt.gvm':gx(0)})
+  assert.equal(select(exact).texture,'1')
+})
+
+test('sector-aligned and little-endian BML, including raw members and large directories',async()=>{
+  const data=new Uint8Array(8192),v=new DataView(data.buffer)
+  v.setUint32(4,2,true)
+  for(const [i,name] of ['mesh.gj','mesh.njm'].entries())data.set(new TextEncoder().encode(name),64*(i+1))
+  for(const [p,at,raw] of [[2048,96,gj()],[4096,108,gx()],[6144,160,njm()]]){
+    v.setUint32(at,raw.length,true)
+    data.set(raw,p)
+  }
+  const lib=await library({'sector.bml':data})
+  assert.deepEqual(lib.issues,[])
+  assert.equal(build(lib).clips.length,1)
+  assert.ok(mesh(build(lib)).material.map)
+  const multi=new Uint8Array(4096+32*288),view=new DataView(multi.buffer)
+  view.setUint32(4,32)
+  for(let i=0;i<32;i++){
+    multi.set(new TextEncoder().encode('m'+i+'.gj'),64+i*64)
+    view.setUint32(96+i*64,gj().length)
+    multi.set(gj(),4096+i*288)
+  }
+  assert.equal(ofKind(await library({'many.bml':multi}),'model').length,32)
+})
+
+test('stage export bakes only static geometry and preserves animation targets',async()=>{
+  const data=stage()
+  data.set(new TextEncoder().encode('fmt1'),300)
+  const lib=await library({'map.rel':data})
+  assert.equal(lib.items[0].format,'fmt1')
+  const s=build(lib)
+  compactStage(s.root,s.clips)
+  const g=s.root.getObjectByName('Static_0').geometry
+  assert.equal(g.attributes.position.getX(0),10)
+  assert.equal(s.root.getObjectByName('S1_Node_0').parent.position.x,10)
+  assert.equal(s.clips[0].tracks[0].name,'S1_Node_0.position')
+  assert.equal(s.root.getObjectByName('S0_Node_0'),undefined)
+})
+
+test('grouped stage plans cover every selected section exactly once',async()=>{
+  const lib=await library({'map.rel':stage()}),source=lib.items[0]
+  source.sections=Array.from({length:230},(_,id)=>({...source.sections[0],id}))
+  const config={...select(lib),skip:[2,17]}
+  const jobs=plan(lib,[config],'tdproj','groups')
+  assert.ok(jobs.length>1&&jobs.length<=128)
+  for(const {id} of source.sections)
+    assert.equal(jobs.filter(j=>!j.config.skip.includes(id)).length,config.skip.includes(id)?0:1)
+})
+
+test('standalone GVRs open as editable surfaces with upright textures',async()=>{
+  const lib=await library({'a.gvr':gx(6),'b.gvr':gx(4)})
+  const config={model:'',texture:lib.items.find(x=>x.bank).id}
+  const view=buildScene(lib,config,pixels)
+  assert.equal(view.root.children.length,2)
+  assert.deepEqual(view.root.children.map(m=>m.material.map.name),['a','b'])
+  assert.equal(view.root.children[0].geometry.attributes.uv.getY(0),0)
+  assert.throws(()=>buildScene(lib,{model:'',texture:'missing'},pixels),/Missing texture/)
 })

@@ -8,6 +8,7 @@ export class Primitive{
     this.ctx=ctx
     this.positions=[];this.normals=[];this.colors=[];this.uv=[];this.indices=[]
     this.bones=[];this.weights=[];this.joints=new Map()
+    this.extra=[]
   }
   get count(){return this.positions.length/3}
   vertex({position,normal,color,uv,skin}){
@@ -17,6 +18,10 @@ export class Primitive{
     if(color)this.colors.push(...color)
     this.uv.push(...(uv||[0,0]))
     if(skin){
+      if(skin.length>4){
+        for(const {bone} of skin.slice(4))if(!this.joints.has(bone))this.joints.set(bone,this.joints.size)
+        this.extra.push([this.count-1,skin.slice(4)])
+      }
       for(let i=0;i<4;i++){
         const pair=skin[i]
         if(pair&&!this.joints.has(pair.bone))this.joints.set(pair.bone,this.joints.size)
@@ -52,6 +57,20 @@ export class Primitive{
       check(this.joints.size<=256&&this.weights.length===this.count*4,'Invalid Ninja joint count.')
       g.setAttribute('skinIndex',new T.Uint16BufferAttribute(this.bones,4))
       attr('skinWeight',this.weights,4)
+      if(this.extra.length){
+        // Feed the existing editor reducer. Preserve all weights in GLB
+        // and let the SDK export report dropped contributions.
+        const indices=new Uint16Array(this.count*4),weights=new Float32Array(this.count*4)
+        for(const [v,tail] of this.extra)tail.forEach(({bone,weight},k)=>{
+          indices[v*4+k]=this.joints.get(bone)
+          weights[v*4+k]=weight
+        })
+        g.setAttribute('joints_0',g.attributes.skinIndex)
+        g.setAttribute('weights_0',g.attributes.skinWeight)
+        g.setAttribute('joints_1',new T.BufferAttribute(indices,4))
+        g.setAttribute('weights_1',new T.BufferAttribute(weights,4))
+        this.ctx.warn('More than four influences. Preview and SDK export use the strongest four.')
+      }
       mesh=new T.SkinnedMesh(g,mat)
       parent.add(mesh)
       mesh.updateWorldMatrix(true,false)
@@ -115,7 +134,7 @@ export function gj(ctx,{mesh,bone}){
           const position=r.xyz(index(1,8)),normal=flags&32?r.xyz(index(2,32)):null
           const color=flags&128?index(3,128):null,uv=flags&2048?index(5,2048):null
           out.vertex({position,normal,color:color===null?null:[0,1,2,3].map(d=>r.u8(color+d)/255),
-            uv:uv===null?null:[r.i16(uv)/255,1-r.i16(uv+2)/255]})
+            uv:uv===null?null:[r.i16(uv)/255,r.i16(uv+2)/255]})
         }
         out.triangles(mode,n)
       }

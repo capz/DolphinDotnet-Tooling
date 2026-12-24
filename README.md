@@ -5,7 +5,7 @@
 TexelDolphin is a Windows x64 editor for UV maps and embedded textures, with native model export for the DolphinDotNet GameCube SDK. The Windows build includes the DolphinDotNet asset compiler.
 It supports adaptive texture resolution using the Texture optimizer, blends otherwise visible seams of down-rezzed model material, manual UV adjustment and LoD output comparison while editing. This facilitates making the output of model generation AI into a resource constrained platform like the Nintendo Gamecube and getting the most quality out of it (something that current tooling and agents are not able to do).
 
-[GameCube Ninja import](docs/ninja.md) covers supported Phantasy Star Online Episodes I & II and III model, texture, animation, archive and stage profiles. It includes local testing instructions and compatibility limits.
+[GameCube Ninja import](docs/ninja.md) covers supported Phantasy Star Online Episodes I & II and III model, texture, animation, archive and stage profiles. It includes batch commands for editable projects, GLB, `.dndmodel` and `.dndtex`, plus testing instructions and compatibility limits.
 
 ## Start
 

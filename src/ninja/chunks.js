@@ -13,7 +13,7 @@ function vertices(ctx,cache,bone,world,normalMatrix,p){
     const header=r.u32(p),type=header&255,phase=header>>8&3
     if(type===255)return
     if(header===0){p+=4;continue}
-    const count=r.u16(p+4),base=r.u16(p+6),stride=strides[type],weighted=type===37||type===44
+    const count=r.u16(p+(r.little?6:4)),base=r.u16(p+(r.little?4:6)),stride=strides[type],weighted=type===37||type===44
     check(count&&stride&&header>>>16===1+count*stride/4&&(!weighted||phase!==3),'Unsupported or invalid Ninja vertex chunk '+type+'.')
     p+=8
     r.range(p,count*stride)
@@ -27,17 +27,25 @@ function vertices(ctx,cache,bone,world,normalMatrix,p){
         normal=vector(n).applyNormalMatrix(normalMatrix)
       }
       const index=base+(weighted?word&65535:i),weight=weighted?(word>>>16)/255:1
-      check(index<=65535&&weight>0&&weight<=1,'Invalid Ninja joint weight or cache index.')
-      if(!weighted||!phase)cache.set(index,{position,normal,skin:[],color:[35,42,49].includes(type)?argb(word):null})
+      check(index<=65535&&weight>=0&&weight<=1,'Invalid Ninja joint weight or cache index.')
+      if(!weighted||!phase)cache.set(index,{position:new T.Vector3(),normal:normal?new T.Vector3():null,skin:[],color:[35,42,49].includes(type)?argb(word):null})
       const vertex=cache.get(index)
-      check(vertex&&!vertex.complete&&vertex.skin.length<4,'Invalid Ninja weight sequence.')
-      check(position.distanceTo(vertex.position)<0.002,'Ninja weights do not share a bind position.')
-      if(normal&&vertex.normal&&normal.distanceTo(vertex.normal)>0.002)ctx.warn('Differing bind normals use the first influence.')
-      vertex.skin.push({bone,weight})
+      check(vertex&&!vertex.complete&&vertex.skin.length<8,'Invalid Ninja weight sequence.')
+      // Ninja can supply a distinct bone-local rest position per influence.
+      // Accumulate in model space before converting to the single GLB bind point.
+      if(weight){
+        if(vertex.skin.length&&position.distanceTo(vertex.skin[0].position)>0.002)
+          ctx.warn('Joint-local positions combined into a weighted bind pose.')
+        vertex.position.addScaledVector(position,weight)
+        if(normal&&vertex.normal)vertex.normal.addScaledVector(normal,weight)
+        vertex.skin.push({bone,weight,position})
+      }
       vertex.complete=!weighted||phase===2
       if(vertex.complete){
         const total=vertex.skin.reduce((sum,w)=>sum+w.weight,0)
-        check(Math.abs(total-1)<0.006,'Incomplete Ninja weights.')
+        check(total>0&&Math.abs(total-1)<0.06,'Incomplete Ninja weights.')
+        vertex.position.divideScalar(total)
+        vertex.normal?.normalize()
         for(const v of vertex.skin)v.weight/=total
       }
     }

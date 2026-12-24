@@ -31,6 +31,7 @@ function materials(model,archive,session){
       }
       const t=new T.Texture(session.images.get(item))
       t.name=item.name||name||'Texture_'+id
+      // GX tiles and GLB UVs both use the upper-left corner as their origin.
       t.flipY=false
       t.colorSpace=T.SRGBColorSpace
       t.wrapS=wrap[wrapS];t.wrapT=wrap[wrapT]
@@ -94,6 +95,7 @@ function buildStage(ctx,root,config,clips){
     group.position.fromArray(s.position)
     group.quaternion.copy(orientation(s.angles,0))
     group.userData.radius=s.radius
+    group.userData.ninjaSection=true
     root.add(group)
     for(const obj of s.objects){
       if(obj.hidden&&!config.hidden){hidden++;continue}
@@ -129,6 +131,7 @@ function buildStage(ctx,root,config,clips){
         const options={...config,fps:config.fps*(obj.speed||1)}
         try{
           const clip=motion({data:ctx.data,header:obj.motion,label:object.name},branch,options,ctx.budget)
+          if(ctx.data.u16(obj.motion+10)&64)ctx.warn('Spline motions use linear interpolation.')
           animated.push(...clip.tracks)
         }catch(e){ctx.warn(object.name+' motion skipped: '+e.message)}
       }
@@ -139,9 +142,36 @@ function buildStage(ctx,root,config,clips){
   return nodes
 }
 
+// Represent a texture-only source as a set of flat, editable surfaces so
+// the existing material, UV, project and GLB paths can consume it directly.
+function textureScene(lib,config,image){
+  const source=lookup(lib,config.texture,'texture')
+  const root=new T.Group(),issues=new Set()
+  const entries=source.textures.filter(item=>item.levels.length)
+  check(entries.length,'No directly decodable GX textures.')
+  check(entries.length<=1024,'Open a smaller texture bank (1,024 images maximum).')
+  if(entries.length!==source.textures.length)issues.add('Unsupported texture formats were skipped.')
+  const session={budget:{pixels:32*1024*1024},images:new Map(),image,warn:s=>issues.add(s)}
+  const material=materials({names:[]},source,session),columns=Math.ceil(Math.sqrt(entries.length))
+  for(const [i,t] of entries.entries()){
+    const scale=1/Math.max(t.width,t.height)
+    const plane=new T.PlaneGeometry(t.width*scale,t.height*scale)
+    const uv=plane.attributes.uv
+    for(let k=0;k<uv.count;k++)uv.setY(k,1-uv.getY(k))
+    const m=material({texture:t.index,wrapS:0,wrapT:0,alpha:true,double:true},false)
+    const mesh=new T.Mesh(plane,m)
+    mesh.position.set(i%columns*1.05,-Math.floor(i/columns)*1.05,0)
+    mesh.name='Texture_'+t.index
+    root.add(mesh)
+  }
+  root.updateMatrixWorld(true)
+  return {root,clips:[],name:source.label,issues:[...issues],joints:[]}
+}
+
 export function buildScene(lib,config,image=textureCanvas){
+  if(config.model==='')return textureScene(lib,config,image)
   const {fps,euler,parts,motions,skip}=config
-  check(Number.isFinite(fps)&&fps>0&&fps<=240&&[8,16].includes(euler),'Invalid timing options.')
+  check(Number.isFinite(fps)&&fps>0&&fps<=240&&[0,8,16].includes(euler),'Invalid timing options.')
   check(Array.isArray(parts)&&parts.length<=32&&Array.isArray(motions)&&motions.length<=256&&
     Array.isArray(skip)&&skip.length<=4096,'Invalid assembly or clip count (maximum 256).')
   const root=new T.Group(),clips=[],issues=new Set()
@@ -160,6 +190,7 @@ export function buildScene(lib,config,image=textureCanvas){
     const item=lookup(lib,id,'motion')
     try{
       const clip=motion(item,nodes,config,budget)
+      if(item.data.u16(item.header+10)&64)warn('Spline motions use linear interpolation.')
       if(clips.some(c=>c.name===clip.name))clip.name+='_'+id
       clips.push(clip)
     }catch(e){warn(item.label+' skipped: '+e.message)}
@@ -179,7 +210,8 @@ export function buildScene(lib,config,image=textureCanvas){
   root.updateMatrixWorld(true)
   let count=0
   root.traverse(node=>{count++})
-  if(count>1024)warn('Over 1,024 SDK nodes. Export smaller sections or parts.')
+  if(count>1024)warn(model.sections?'Large stage. SDK export batches static surfaces. Split sections if needed.':
+    'Over 1,024 SDK nodes. Export smaller sections or parts.')
   return {root,clips,name:model.label,issues:[...issues],joints:nodes.map(n=>n.bone.name)}
 }
 
