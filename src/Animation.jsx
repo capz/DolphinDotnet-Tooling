@@ -71,6 +71,7 @@ function Segments({labels,value,choose}){
 
 export function Animation({asset,index,choose,rev,views,record}){
   const {clips}=asset
+  const frame=1/(asset.ninja?.config.fps||30)
   const bones=useMemo(()=>visibleBones(asset,index),[asset,index])
   const saved=asset.playback
   const [wire,setWire]=useState(false),[shown,show]=useState(saved?.shown??true),[bone,pick]=useState(saved?.bone??'')
@@ -147,11 +148,11 @@ export function Animation({asset,index,choose,rev,views,record}){
             {clips.map((c,i)=><option value={i} key={i}>{c.name||'Clip '+(i+1)}</option>)}
           </select>
           <button title="Go to start" disabled={!duration} onClick={()=>scrub(0)}><SkipBack weight="fill"/></button>
-          <button title="Previous frame" disabled={!duration} onClick={()=>scrub(time-1/30)}><CaretLeft weight="fill"/></button>
+          <button title="Previous frame" disabled={!duration} onClick={()=>scrub(time-frame)}><CaretLeft weight="fill"/></button>
           <button className="primary" aria-label={title} title={title} disabled={!duration} onClick={toggle}>
             {playing?<Pause weight="fill"/>:<Play weight="fill"/>}
           </button>
-          <button title="Next frame" disabled={!duration} onClick={()=>scrub(time+1/30)}><CaretRight weight="fill"/></button>
+          <button title="Next frame" disabled={!duration} onClick={()=>scrub(time+frame)}><CaretRight weight="fill"/></button>
           <button aria-pressed={loop} title="Loop" disabled={!duration} onClick={()=>repeat(!loop)}><Repeat weight="bold"/></button>
           <select aria-label="Playback speed" value={speed} disabled={!duration} onChange={e=>rate(+e.target.value)}>
             {[.25,.5,1,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}

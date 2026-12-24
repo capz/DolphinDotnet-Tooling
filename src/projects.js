@@ -52,17 +52,18 @@ export async function saveProject(asset,draft,workspace){
     stage.edited=saved.edited
     current=saved.source
   }
-  const inputs=current.inputs?.map(file=>({name:file.name,type:file.type,data:writer.add(file)}))
+  const inputs=current.inputs?.map(file=>({name:file.name,path:file.webkitRelativePath||undefined,type:file.type,data:writer.add(file)}))
   if(!inputs&&!current.demo)invalid('The input model is unavailable.')
   const pending=draft?storeRegions(writer,draft.session,draft.config,draft.view):null
   const rig=asset.rig?.length?validateRig(asset,asset.rig):undefined
   // Keep legacy projects readable. Older editors must reject a rig project
   // rather than silently dropping corrections when saving it again.
-  const playback=workspace.tab===4?asset.playback:undefined
+  const playback=workspace.tab===4||workspace.tab===7?asset.playback:undefined
   const eyes=asset.eyes?checkFit(asset.eyes,bonesOf(asset.root).map(b=>b.name)):undefined
   const tints=asset.tints?.length?checkTints(asset.tints):undefined
-  const version=tints||workspace.tab===6?4:eyes||workspace.tab===5?3:rig||workspace.tab===4?2:1
-  return writer.finish({inputs:inputs||[],demo:current.demo,stages,pending,workspace,rig,playback,eyes,tints,tintSlot:tints?asset.tintSlot:undefined},version)
+  const ninja=current.ninja?.config
+  const version=ninja||workspace.tab===7?5:tints||workspace.tab===6?4:eyes||workspace.tab===5?3:rig||workspace.tab===4?2:1
+  return writer.finish({ninja,inputs:inputs||[],demo:current.demo,stages,pending,workspace,rig,playback,eyes,tints,tintSlot:tints?asset.tintSlot:undefined},version)
 }
 
 // Recover duplicated corners from the original triangle order. No position,
@@ -142,11 +143,16 @@ export async function openProject(file){
   const {inputs,demo,stages,pending,workspace}=reader.document
   if(typeof demo!=='boolean'||!Array.isArray(inputs)||!Array.isArray(stages)||!stages.length||stages[0].applied||
     (demo?inputs.length:!inputs.length))invalid()
-  const files=inputs.map(({name,data,type})=>{
+  const files=inputs.map(({name,data,type,path})=>{
     if(typeof name!=='string'||!name||/[\\/]/.test(name))invalid()
-    return new File([reader.get(data)],name,{type})
+    const file=new File([reader.get(data)],name,{type})
+    if(path!==undefined){
+      if(typeof path!=='string'||path.split('/').pop()!==name)invalid()
+      Object.defineProperty(file,'webkitRelativePath',{value:path})
+    }
+    return file
   })
-  let asset=demo?await demoAsset():await readAsset(files)
+  let asset=demo?await demoAsset():await readAsset(files,reader.document.ninja)
   await restoreSnapshot(reader,asset,stages[0])
   for(const stage of stages.slice(1)){
     if(!stage.applied||typeof stage.edited!=='boolean')invalid()
@@ -157,7 +163,7 @@ export async function openProject(file){
     remember(asset,session,session.config,session.view,stage.edited)
   }
   const {tab,index,left}=workspace
-  if(![0,1,3,4,5,6].includes(tab)||![index,left].every(i=>Number.isInteger(i)&&i>=0&&i<asset.variants.length))invalid()
+  if(![0,1,3,4,5,6,7].includes(tab)||![index,left].every(i=>Number.isInteger(i)&&i>=0&&i<asset.variants.length))invalid()
   asset.tints=checkTints(reader.document.tints??[])
   asset.tintSlot=asset.tints.some(t=>t.slot===reader.document.tintSlot)?reader.document.tintSlot:0
   if(reader.document.eyes)asset.eyes=checkFit(reader.document.eyes,bonesOf(asset.root).map(b=>b.name))

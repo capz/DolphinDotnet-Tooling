@@ -13,6 +13,8 @@ import {ExportResults} from './ExportResults'
 import {Animation} from './Animation'
 import {Tints} from './Tints'
 import {Eyes} from './Eyes'
+import {droppedFiles} from './ninja/batch.js'
+import {extensions} from './ninja/catalog.js'
 
 const tabs=['Texture','UV Editor','Optimize','LOD Compare','Animation','Eyes','Tints']
 const options=values=>values.map(v=>[v,v])
@@ -156,6 +158,12 @@ function App(){
     if(history.past.length>25)history.past.shift()
     update()
   }
+  async function drop(transfer){
+    try{
+      const files=await droppedFiles(transfer)
+      if(files.length)await load(files)
+    }catch(e){notify(e.message)}
+  }
   async function load(files){
     const project=files?.find(f=>/\.tdproj$/i.test(f.name))
     if(project&&files.length!==1)return notify('Open one .tdproj file by itself. It includes its model and textures.')
@@ -172,6 +180,10 @@ function App(){
       Left(workspace.left);Index(workspace.index);setAsset(data);setSelected(null);setDrag3D(false);Distance(2)
       setBrush(null);setDraft(next);setTab(next?2:workspace.tab);update()
       if(project)notify(next?'Project opened · Continue marking priorities.':'Project opened · '+project.name)
+      else if(data.ninja){
+        const {issues,lib,joints}=data.ninja
+        notify(issues[0]||lib.issues[0]||joints.length+' nodes · '+data.clips.length+' clips')
+      }
       else if(files)notify(data.variants.length+' detail level'+(data.variants.length>1?'s':'')+' loaded')
     }catch(e){notify((project?'Could not open project. ':'Could not open model. ')+e.message)}finally{Busy('')}
   }
@@ -218,8 +230,8 @@ function App(){
     View:[...tabs.map((t,i)=>[t,()=>Tab(i)]),['Frame model',reset],['Controls & formats',()=>Dialog('help')]]
   }
   const state={asset,rev,views}
-  return <main onDragOver={e=>{e.preventDefault();if(e.dataTransfer.types.includes('Files'))Drag(true)}} onDragLeave={e=>{if(!e.relatedTarget)Drag(false)}} onDrop={e=>{e.preventDefault();Drag(false);if(!busy&&e.dataTransfer.files.length)load([...e.dataTransfer.files])}} onPointerDown={()=>Menu('')}>
-    <input hidden ref={file} type="file" multiple accept=".glb,.fbx,.tdproj,.png,.jpg,.jpeg,.webp,.bmp,.tga" onChange={openSelected}/>
+  return <main onDragOver={e=>{e.preventDefault();if(e.dataTransfer.types.includes('Files'))Drag(true)}} onDragLeave={e=>{if(!e.relatedTarget)Drag(false)}} onDrop={e=>{e.preventDefault();Drag(false);if(!busy&&e.dataTransfer.files.length)drop(e.dataTransfer)}} onPointerDown={()=>Menu('')}>
+    <input hidden ref={file} type="file" multiple accept={'.glb,.fbx,.tdproj,.png,.jpg,.jpeg,.webp,.bmp,.tga,'+extensions} onChange={openSelected}/>
     <header className="wordmark-header">
       <input hidden ref={projectFile} type="file" accept=".tdproj" onChange={openSelected}/>
       <div className="brand"><Cube weight="fill"/>TexelDolphin</div>
