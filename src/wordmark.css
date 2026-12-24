@@ -7,9 +7,16 @@
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: 152px;
+  /* Original 2048 × 682 image. Its wordmark occupies x=83..1972,
+     y=250..429; crop the transparent canvas and scale uniformly to 16px. */
+  width: 168px;
   height: 16px;
-  color: var(--muted, currentColor);
+  background-color: var(--muted, currentColor);
+  mask-image: url('./dolphindotnet-wordmark.webp');
+  mask-mode: alpha;
+  mask-repeat: no-repeat;
+  mask-size: 182.0444px 60.6222px;
+  mask-position: -7.3778px -22.2222px;
   visibility: hidden;
   pointer-events: none;
 }

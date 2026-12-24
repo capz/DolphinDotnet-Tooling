@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { wordmarkFilenameWidth } from '../src/wordmarkLayout.js'
 
 test('reserves the centered wordmark and leaves the filename room to truncate', () => {
@@ -25,4 +27,10 @@ test('requires a 12 px clearance on both sides, including exact boundary', () =>
   assert.equal(wordmarkFilenameWidth(geometry), 112)
   assert.equal(wordmarkFilenameWidth({ ...geometry, filenameLeft: 377 }), null)
   assert.equal(wordmarkFilenameWidth({ ...geometry, contentRight: 963 }), null)
+})
+
+// The approved source artwork is deliberately kept byte-for-byte unchanged.
+test('ships the approved wordmark artwork rather than a redrawn approximation', () => {
+  const asset = readFileSync(new URL('../src/dolphindotnet-wordmark.webp', import.meta.url))
+  assert.equal(createHash('sha256').update(asset).digest('hex'), 'ce2b65e4b5b0b66f1512dd5196e93ae34de9b36e7acb1fc4ae64beda490873a4')
 })
