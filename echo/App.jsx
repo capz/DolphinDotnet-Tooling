@@ -21,7 +21,17 @@ import {
 import '@fontsource-variable/inter'
 import './echo.css'
 import { DolphinWordmark } from '../src/DolphinWordmark.jsx'
-import { uid, byId, connect, outputs, cleanName, unique, validateGraph, countOK } from './model.js'
+import {
+  uid,
+  byId,
+  connect,
+  outputs,
+  extendedNode,
+  cleanName,
+  unique,
+  validateGraph,
+  countOK,
+} from './model.js'
 import { Button, Field, Pick, SeekControls, time } from './Controls.jsx'
 import { Samples, ExportOptions } from './Samples.jsx'
 import { Arrangement } from './Arrangement.jsx'
@@ -122,7 +132,7 @@ function App() {
       project.arrangements.some(
         (a) =>
           a.grid ||
-          a.nodes.some((n) => n.music || ['set', 'input', 'arithmetic'].includes(n.type)) ||
+          a.nodes.some(extendedNode) ||
           a.variables.some((v) => !['bool', 'number'].includes(v.type)),
       )
     )

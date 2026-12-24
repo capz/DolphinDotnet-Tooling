@@ -5,11 +5,28 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { engine, formats } from '../engine.js'
-import { imported, markersFromJSON, validate, routeTo, checkDraft, switchIndex, unusedCase } from '../model.js'
+import {
+  imported,
+  markersFromJSON,
+  validate,
+  routeTo,
+  checkDraft,
+  switchIndex,
+  unusedCase,
+} from '../model.js'
 import { positionBankNodes, size, outputY } from '../graph.js'
 import { compileBank, readBank } from '../bank.js'
 import { importArchive } from '../cri.js'
-import { adxBytes, atmBytes, dspBytes, rawStereoDsp, readAtm, readWave, waveBytes, convert } from '../formats.js'
+import {
+  adxBytes,
+  atmBytes,
+  dspBytes,
+  rawStereoDsp,
+  readAtm,
+  readWave,
+  waveBytes,
+  convert,
+} from '../formats.js'
 
 const wasm = new WebAssembly.Module(readFileSync(new URL('../codec.wasm', import.meta.url)))
 const codec = () => engine(wasm)
@@ -101,6 +118,12 @@ test('GameCube fixture readers, live If and Switch, count changes and SDK round 
   for (const name of ['bad-predictor.dsp', 'bad-loop.adx', 'encrypted.adx', 'bad-block.hps']) {
     assert.throws(() => codec().decode(file(name), formats[name.split('.')[1]]))
   }
+  const exit = readBank(file('break.dndsound'), codec(), 'break.dndsound')
+  const loopGraph = exit.project.arrangements[0]
+  assert.deepEqual(routeTo(loopGraph, 'n4', [0]), ['n0:body', 'n1:next', 'n2:next', 'n3:breakTo'])
+  assert.deepEqual(routeTo(loopGraph, 'n4', [1]), [])
+  const rendered = player(compileBank(exit.project, exit.audio), 1)
+  assert.deepEqual(rendered.render(6), Int16Array.of(10, 10, 20))
   const afs = importArchive('town.afs', file('loop.afs'), null, codec)
   assert.equal(afs.project.arrangements[0].nodes[1].type, 'loop')
   for (const name of ['tone.dndsound', 'compressed.dndsound']) {

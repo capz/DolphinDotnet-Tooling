@@ -8,6 +8,9 @@ export const positions = ['==', '!=', '<', '<=', '>', '>=']
 // The array indices are the on-disk DNB2 operator and node codes.
 export const arithmeticOps = ['+', '-', '*', '/']
 export const opcodes = ['end', 'play', 'if', 'switch', 'loop', 'endPass', 'set', 'input', 'arithmetic']
+export const hasBreak = (n) => n.type === 'endPass' && (n.breakMode === 'If' || n.breakMode === 'Always')
+export const hasCondition = (n) => n.type === 'if' || (n.type === 'endPass' && n.breakMode === 'If')
+export const extendedNode = (n) => n.music || ['set', 'input', 'arithmetic'].includes(n.type) || hasBreak(n)
 export const numberOK = (n) => Number.isFinite(n) && Number.isFinite(Math.fround(n))
 export const countOK = (n) => Number.isInteger(n) && n >= 0 && n <= 16777215
 export const sampleName = (s) => s.name || 'Loop ' + s.id.slice(0, 8)
@@ -96,6 +99,8 @@ export function imported(source, audio, markers = [], defaultLoop = null) {
 }
 export function outputs(n) {
   switch (n.type) {
+    case 'endPass':
+      return hasBreak(n) ? [['breakTo', 'Break', n.breakTo]] : []
     case 'set':
     case 'arithmetic':
     case 'play':
@@ -151,10 +156,10 @@ export function routeTo(flow, target, values) {
     const node = byId(flow.nodes, id),
       x = inputs.get(node.input)
     let links = outputs(node)
-    if (node.type === 'if') {
+    if (hasCondition(node)) {
       const y = node.rhs ? inputs.get(node.rhs) : Math.fround(node.value)
       const take = [x === y, x !== y, x < y, x <= y, x > y, x >= y][positions.indexOf(node.op)]
-      links = [links[take ? 0 : 1]]
+      links = node.type === 'endPass' ? (take ? links : []) : [links[take ? 0 : 1]]
     } else if (node.type === 'switch') {
       const index = switchIndex(node.cases, x)
       links = [links.at(index)]
@@ -175,7 +180,10 @@ export function validateGraph(a, samples) {
   for (const n of a.nodes) {
     check(opcodes.includes(n.type), 'Unsupported node')
     for (const [, label, to] of outputs(n))
-      check(ids.has(to) && ids.get(to).type !== 'input', 'Connect ' + n.type + ' / ' + label)
+      check(
+        ids.has(to) && ids.get(to).type !== 'input',
+        'Connect ' + (n.type === 'endPass' ? 'End pass' : n.type) + ' / ' + label,
+      )
     const variable = vars.get(n.input)
     if (n.type === 'arithmetic') {
       check(numeric(variable), 'Select a numeric target for Arithmetic')
@@ -203,10 +211,10 @@ export function validateGraph(a, samples) {
       if (n.exitIf) check(vars.get(n.exitIf)?.type === 'bool', 'Select an exit Boolean')
     }
     if (n.type === 'endPass') check(ids.get(n.loop)?.type === 'loop', 'Choose a parent loop')
-    if (n.type === 'if' || n.type === 'switch') {
+    if (hasCondition(n) || n.type === 'switch') {
       check(variable, 'Select an input for ' + n.type)
       const valid = (x) => (variable.type === 'bool' ? typeof x === 'boolean' : numberOK(x))
-      if (n.type === 'if') {
+      if (hasCondition(n)) {
         check(
           variable.type !== 'enum' &&
             positions.includes(n.op) &&
@@ -255,9 +263,12 @@ export function validateGraph(a, samples) {
     seen.set(id, key)
     if (n.type === 'endPass') {
       check(stack.at(-1) === n.loop, 'End pass must return to the innermost loop')
+      // A taken Break leaves just this loop. In a nested loop its
+      // destination still belongs to the enclosing pass.
+      if (hasBreak(n)) walk(n.breakTo, stack.slice(0, -1))
       return
     }
-    if (n.type === 'end') check(!stack.length, 'Use End pass inside a loop')
+    if (n.type === 'end') check(!stack.length, 'End is inside a loop. Use End pass with Break to reach End.')
     for (const [pin, , to] of outputs(n)) walk(to, pin === 'body' ? [...stack, id] : stack)
   }
   function silentCycle(id) {
@@ -266,8 +277,8 @@ export function validateGraph(a, samples) {
     silent.add(id)
     const n = ids.get(id)
     if (n.type !== 'play') {
-      if (n.type === 'endPass') silentCycle(n.loop)
-      else for (const [, , to] of outputs(n)) silentCycle(to)
+      if (n.type === 'endPass' && n.breakMode !== 'Always') silentCycle(n.loop)
+      for (const [, , to] of outputs(n)) silentCycle(to)
     }
     silent.delete(id)
     done.add(id)
@@ -346,6 +357,16 @@ export function checkDraft(p) {
           'Invalid adaptive Play settings',
         )
       check(opcodes.includes(n.type) && Number.isFinite(n.x) && Number.isFinite(n.y), 'Invalid graph node')
+      if (n.type === 'endPass')
+        check(
+          (n.breakMode == null || hasBreak(n)) &&
+            (n.breakTo == null || typeof n.breakTo === 'string') &&
+            (n.breakMode !== 'If' ||
+              (positions.includes(n.op) &&
+                (n.rhs == null || typeof n.rhs === 'string') &&
+                (typeof n.value === 'boolean' || numberOK(n.value)))),
+          'Invalid End pass break condition',
+        )
       if (n.type === 'arithmetic')
         check(
           arithmeticOps.includes(n.op) &&

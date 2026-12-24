@@ -41,8 +41,20 @@ Use **+** beside the arrangement picker on the canvas to add a flow. Click the c
 | If | Compare a Boolean, integer or float with a literal or compatible variable. Follow True or False. |
 | Switch | Take the matching enum, integer or Boolean case, or Default. Legacy Number inputs keep single precision. |
 | Loop | Enter Body unless the count is zero. Choose a fixed number of total passes, an integer or legacy Number variable or Infinite. |
-| End pass | Complete the innermost loop’s pass. Repeat or take Done after a requested exit, a true exit variable or the final pass. |
+| End pass | Complete the innermost pass. A matching Break leaves the loop through its own output. Otherwise repeat or follow Done. |
 | End | Finish this arrangement. |
+
+### Breaking out of a loop
+
+Select **End pass** and choose the loop under **Return to**. The **Break** setting controls what happens when the flow reaches this node.
+
+- **Off** keeps the original behavior. A requested exit, a true loop exit variable or the final pass takes the Loop’s **Done** output. Otherwise the next pass starts.
+- **If** compares an input with a fixed value or another variable of the same type. Use the blue sockets or the inspector. A true comparison follows **Break**. A false comparison finishes the pass normally.
+- **Always** exits on this path. For example, connect the True side of an existing If to this End pass and its False side to a separate End pass set to Off.
+
+Drag **Break** to a destination outside the current loop, or select the destination in the inspector. It can start an outro, continue into other logic or lead to End. In nested loops it leaves only the innermost loop. A taken Break counts the pass and wins over Done, even on the final pass. If the count is zero the body is skipped entirely.
+
+For a five-play countdown, start an infinite Loop and wire **Body → OPENING → Arithmetic → End pass**. Set Passes to 5, subtract 1, then [break when Passes is at most 0](docs/end-pass-condition.png). Route [Break to Outro](docs/end-pass-break.png) and Done to End. Keep a Play in each repeating path so playback advances.
 
 ### Arrangement variables
 

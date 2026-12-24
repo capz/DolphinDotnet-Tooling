@@ -59,7 +59,12 @@ export function Seg({ value, options, onChange }) {
   return (
     <div className="seg">
       {options.map((t) => (
-        <button key={t} className={value === t ? 'chosen' : ''} onClick={() => onChange(t)}>
+        <button
+          key={t}
+          aria-pressed={value === t}
+          className={value === t ? 'chosen' : ''}
+          onClick={() => onChange(t)}
+        >
           {t}
         </button>
       ))}

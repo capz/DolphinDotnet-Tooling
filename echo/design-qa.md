@@ -40,3 +40,7 @@ The offline suite compares the PCM immediately after seeking with uninterrupted 
 The [fixed value capture](docs/arithmetic-fixed.png) shows a signed operand and the same Multiply selection on the node and in the inspector. During playback the test checks that Score changes from 20 to −60. Stop restores 20. The [wired operand capture](docs/arithmetic-playing.png) shows Score at 25 and Bonus still at 5 while Exploration plays.
 
 `tests/adaptive_editor.py` also chooses Subtract and Divide on the node, verifies 15 and 4 during playback, undoes and redoes the operator change, then reopens both the project and exported bank. Each reload retains both wires and produces 25 on playback.
+
+## End pass breaks
+
+The [countdown](docs/end-pass-condition.png) starts with an ordinary End pass. The Chromium test enables If, wires Passes and connects the Break socket to Outro. It checks Always, Off and two undos. [After the fifth pass](docs/end-pass-break.png), Passes is zero, the mint wire reaches Outro and Exit loop is disabled. The test seeks across the boundary and reopens both the project and exported bank to verify the condition and destination.

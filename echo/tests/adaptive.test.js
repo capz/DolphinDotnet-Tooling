@@ -505,7 +505,10 @@ test('A canceled division by zero reports no warning, a committed one still ente
   a.nodes[0].yes = 'math'
   const { timeline, wasm, play } = session(p)
   play(1)
-  timeline.record([[3, 0], [0, 1]])
+  timeline.record([
+    [3, 0],
+    [0, 1],
+  ])
   play(19)
   timeline.record([[0, 0]])
   play(3981)
@@ -518,4 +521,194 @@ test('A canceled division by zero reports no warning, a committed one still ente
   assert.equal(wasm.info(10), 3)
   assert.equal(wasm.input_value(2), 2)
   assert.equal(wasm.info(0), 3)
+})
+
+function breakScore(settings = {}) {
+  const p = score()
+  const a = p.arrangements[0]
+  a.variables[2].min = 0
+  a.start = 'loop'
+  a.nodes = [
+    { type: 'loop', name: 'Verse', id: 'loop', iterations: 3, body: 'play', done: 'done' },
+    { type: 'play', sample: 'Calm', id: 'play', next: 'sub' },
+    { type: 'arithmetic', id: 'sub', input: 'count', op: '-', value: 1, next: 'back' },
+    {
+      type: 'endPass',
+      id: 'back',
+      loop: 'loop',
+      breakMode: 'If',
+      input: 'count',
+      op: '<=',
+      value: 0,
+      breakTo: 'outro',
+      ...settings,
+    },
+    { type: 'play', sample: 'Alert', id: 'outro', next: 'end' },
+    { type: 'play', sample: 'Battle', id: 'done', next: 'end' },
+    { type: 'end', id: 'end' },
+  ].map((n, i) => ({ ...n, x: i * 220, y: 0 }))
+  return p
+}
+
+test('End pass reads the latest write, leaves the loop and jumps to Break at the exact frame', () => {
+  const p = breakScore()
+  const { timeline, wasm, play } = session(p)
+  assert.equal(timeline.duration, 6000)
+  assert.equal(play(2001).at(-1), 1000)
+  assert.equal(wasm.input_value(2), 1)
+  assert.equal(wasm.info(5), 1)
+  assert.equal(play(2000).at(-1), 3000)
+  assert.equal(wasm.input_value(2), 0)
+  assert.equal(wasm.info(4), -1)
+  assert(timeline.jump(3999))
+  assert.equal(wasm.input_value(2), 1)
+  assert.deepEqual(play(2), [2999, 3000])
+  assert(timeline.jump(0))
+  assert.equal(wasm.input_value(2), 2)
+  timeline.record('exit')
+  assert.equal(timeline.duration, 4000)
+  assert.equal(play(2001).at(-1), 5000)
+})
+
+test('Break overrides a simultaneous Done, false keeps normal completion and zero passes skip the test', () => {
+  for (const [iterations, flag, expected] of [
+    [1, true, 3000],
+    [1, false, 5000],
+    [0, true, 5000],
+  ]) {
+    const p = breakScore({ input: 'combat', op: '==', value: true })
+    p.arrangements[0].nodes[0].iterations = iterations
+    const e = play(p)
+    e.set_input(0, 0, Number(flag))
+    assert.equal(e.render(iterations * length + 1).at(-1), expected)
+    const copy = readBank(e.bank, engine(module), 'break.dndsound')
+    assert.deepEqual(compileBank(copy.project, copy.audio), e.bank)
+  }
+  const p = breakScore({ input: 'gain', op: '>=', value: 0.5 })
+  const e = play(p)
+  e.render(250)
+  assert.equal(e.set_input(3, 6, 0.5), 1)
+  assert.equal(e.render(1751).at(-1), 3000)
+})
+
+test('Breaking an inner loop preserves its parent and supports wired comparisons in a second arrangement', () => {
+  const p = breakScore({ rhs: 'threshold' })
+  const a = p.arrangements[0]
+  a.variables.push({ id: 'threshold', name: 'Threshold', type: 'integer', default: 1 })
+  a.nodes.push(
+    { type: 'loop', name: 'Outer', id: 'outer', iterations: 2, body: 'loop', done: 'end', x: 0, y: 200 },
+    { type: 'endPass', id: 'outerBack', loop: 'outer', x: 200, y: 200 },
+  )
+  a.start = 'outer'
+  a.nodes[0].iterations = { infinite: true }
+  a.nodes[4].next = a.nodes[5].next = 'outerBack'
+  const e = play(p)
+  assert.equal(e.render(2001).at(-1), 3000)
+  assert.equal(e.info(4), 7)
+  assert.equal(e.render(2000).at(-1), 1000)
+  assert.equal(e.render(2000).at(-1), 3000)
+  assert.equal(e.input_value(2), 0)
+  const copy = structuredClone(a)
+  copy.id = 'second'
+  copy.name = 'Second'
+  p.arrangements.push(copy)
+  const bank = compileBank(p, audio)
+  const loaded = readBank(bank, engine(module), 'loops.dndsound')
+  assert.equal(loaded.project.arrangements[1].nodes[3].rhs, 'threshold')
+  assert.deepEqual(compileBank(loaded.project, loaded.audio), bank)
+  const c = engine(module)
+  c.open(bank, 1)
+  assert.equal(c.wasm.render(c.reserve(4096), 2001), 2001)
+  assert.equal(c.wasm.info(0), 2)
+  assert.throws(() => changeDefinition(a, 'threshold', null), /Disconnect/)
+  a.nodes[3].breakTo = 'end'
+  assert.throws(() => validate(p), /inside a loop|cross loop/)
+})
+
+test('Always breaks without inputs, including a branch that skips the rest of the pass', () => {
+  const p = breakScore()
+  const a = p.arrangements[0]
+  a.variables = []
+  a.nodes[0].body = 'back'
+  a.nodes[3] = {
+    type: 'endPass',
+    id: 'back',
+    loop: 'loop',
+    breakMode: 'Always',
+    breakTo: 'outro',
+    x: 25,
+    y: 120,
+  }
+  a.nodes.splice(1, 2)
+  const e = play(p)
+  assert.deepEqual(e.render(2), [3000, 3001])
+  const loaded = readBank(e.bank, engine(module), 'always.dndsound')
+  assert.equal(loaded.project.arrangements[0].nodes[1].breakMode, 'Always')
+  assert.deepEqual(compileBank(loaded.project, loaded.audio), e.bank)
+})
+
+test('Break requires a safe destination, correct loop and a valid comparison', () => {
+  for (const settings of [
+    { breakMode: 'unknown' },
+    { breakTo: null },
+    { breakTo: 'play' },
+    { breakTo: 'back' },
+    { loop: 'play' },
+    { rhs: 'gain' },
+    { op: '??' },
+    { input: 'level' },
+    { value: 0.5 },
+  ])
+    assert.throws(() => validate(breakScore(settings)))
+  const p = breakScore()
+  p.arrangements[0].nodes[0].body = 'sub'
+  assert.throws(() => validate(p), /repeat without playing audio/)
+  const q = breakScore(),
+    a = q.arrangements[0]
+  const bank = compileBank(q, audio)
+  const offset = 64 + q.samples.length * 20 + 24 + a.variables.length * 12 + 3 * 32
+  for (const [word, value] of [
+    [1, 50],
+    [2, 6],
+    [4, 2],
+    [5, 7],
+    [6, 2],
+    [6, 20],
+  ]) {
+    const invalid = bank.slice()
+    new DataView(invalid.buffer).setUint32(offset + word * 4, value)
+    assert.throws(() => engine(module).open(invalid, 0))
+  }
+})
+
+test('An existing If can select an unconditional Break or a regular End pass', () => {
+  const p = breakScore()
+  const a = p.arrangements[0]
+  a.nodes[1].next = 'if'
+  a.nodes[2] = {
+    type: 'if',
+    id: 'if',
+    input: 'combat',
+    op: '==',
+    value: true,
+    yes: 'break',
+    no: 'back',
+    x: 0,
+    y: 0,
+  }
+  a.nodes[3] = { type: 'endPass', id: 'back', loop: 'loop', x: 0, y: 0 }
+  a.nodes.push({
+    type: 'endPass',
+    id: 'break',
+    loop: 'loop',
+    breakMode: 'Always',
+    breakTo: 'outro',
+    x: 0,
+    y: 0,
+  })
+  const e = play(p)
+  assert.equal(e.render(2001).at(-1), 1000)
+  e.set_input(0, 0, 1)
+  assert.equal(e.render(2000).at(-1), 3000)
+  assert.equal(e.info(4), -1)
 })

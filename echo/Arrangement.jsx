@@ -23,6 +23,8 @@ import {
 } from '@phosphor-icons/react'
 import {
   outputs,
+  hasBreak,
+  hasCondition,
   connect,
   byId,
   positions,
@@ -74,10 +76,10 @@ function ports(n) {
       ['count', n.iterations?.variable, 62],
       ['exit', n.exitIf, n.iterations?.variable != null ? 109 : 83],
     ]
-  if (n.type === 'if' || n.type === 'arithmetic')
+  if (hasCondition(n) || n.type === 'arithmetic')
     return [
       ['input', n.input, 64],
-      ['rhs', n.rhs, 109],
+      ['rhs', n.rhs, n.type === 'endPass' ? 103 : 109],
     ]
   if (n.type === 'switch' || n.type === 'set') return [['input', n.input, 64]]
   return []
@@ -86,13 +88,14 @@ function binding(n, v) {
   const input = v?.id
   if (n.type === 'arithmetic') return { input }
   if (n.type === 'set') return { input, value: v?.default }
-  if (n.type === 'if') return { input, value: v?.type === 'bool' ? true : 0, rhs: '', op: '==' }
+  if (n.type === 'if' || n.type === 'endPass')
+    return { input, value: v?.type === 'bool' ? true : 0, rhs: '', op: '==' }
   return { input, cases: v?.type === 'enum' ? v.options.map((o) => ({ value: o.id, next: null })) : [] }
 }
 function canBind(n, v) {
   if (n.type === 'arithmetic') return numeric(v)
   if (n.type === 'switch') return v.type !== 'float'
-  if (n.type === 'if') return v.type !== 'enum'
+  if (n.type === 'if' || n.type === 'endPass') return v.type !== 'enum'
   return true
 }
 function availableCase(node, v) {
@@ -428,9 +431,29 @@ function Properties({ m }) {
               options={ids(loops)}
               onChange={(loop) => update({ loop })}
             />
+            <label>Break</label>
+            <Seg
+              value={n.breakMode ?? 'Off'}
+              options={['Off', 'If', 'Always']}
+              onChange={(mode) => {
+                if (mode === (n.breakMode ?? 'Off')) return
+                const condition =
+                  mode === 'If'
+                    ? binding(
+                        n,
+                        a.variables.find((v) => canBind(n, v)),
+                      )
+                    : { input: undefined, op: undefined, value: undefined, rhs: undefined }
+                update({
+                  ...condition,
+                  breakMode: mode === 'Off' ? undefined : mode,
+                  breakTo: mode === 'Off' ? undefined : n.breakTo,
+                })
+              }}
+            />
           </>
         )}
-        {['if', 'switch'].includes(n.type) && (
+        {(hasCondition(n) || n.type === 'switch') && (
           <>
             <label>Input</label>
             <Pick
@@ -448,7 +471,7 @@ function Properties({ m }) {
                 update(binding(n, byId(a.variables, input)))
               }}
             />
-            {n.type === 'if' && variable && (
+            {hasCondition(n) && variable && (
               <>
                 <label>Condition</label>
                 <Pick
@@ -556,6 +579,7 @@ function Properties({ m }) {
         {outputs(n)
           .filter(([k]) => typeof k === 'string')
           .map(target)}
+        {n.type === 'endPass' && n.breakMode === 'If' && <small>If false, finish the pass normally.</small>}
         {a.start !== n.id && !['input', 'endPass'].includes(n.type) && (
           <button className="textbtn" onClick={() => editFlow((g) => (g.start = n.id))}>
             <Flag />
@@ -696,7 +720,8 @@ export function Arrangement({ m }) {
         const port =
           el?.closest('[data-port]')?.dataset.port ||
           (dest?.type === 'loop' ? (v.type === 'bool' ? 'exit' : 'count') : 'input')
-        const reject = () => m.toast('Connect to a compatible If, Switch, Loop, Set or Arithmetic input')
+        const reject = () =>
+          m.toast('Connect to a compatible If, Switch, Loop, End pass, Set or Arithmetic input')
         if (!dest || !ports(dest).length || !canBind(dest, v)) return reject()
         let patch
         if (port === 'count') {
@@ -831,6 +856,7 @@ export function Arrangement({ m }) {
         className={
           'node ' +
           node.type +
+          (hasBreak(node) ? ' has-break' : '') +
           (n?.id === node.id ? ' focused' : '') +
           (current ? ' playing' : live?.pending?.node === node.id ? ' queued' : '')
         }
@@ -909,7 +935,20 @@ export function Arrangement({ m }) {
         )}
         {node.type === 'loop' && <LoopInfo m={m} node={node} done={trace.has(node.id + ':done')} />}
         {node.type === 'endPass' && (
-          <div className="return">{byId(nodes, node.loop)?.name || 'Choose loop'}</div>
+          <>
+            {hasCondition(node) && (
+              <div className="break-condition">
+                <span>Break if</span>
+                <span title={variable?.name}>{variable?.name ?? 'Choose input'}</span>
+                <span className="accent">{node.op}</span>
+                <span title={String(operand ?? '')}>{String(operand ?? '…')}</span>
+              </div>
+            )}
+            <div className="return">
+              {node.breakMode === 'If' ? 'Else · ' : node.breakMode === 'Always' ? 'Exit · ' : ''}
+              {byId(nodes, node.loop)?.name || 'Choose loop'}
+            </div>
+          </>
         )}
         {['switch', 'if'].includes(node.type) && <BlockInput m={m} id={node.input} />}
         {node.type === 'if' && node.rhs && <BlockInput m={m} id={node.rhs} />}
