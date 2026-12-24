@@ -338,8 +338,99 @@ with tempfile.TemporaryDirectory() as work, sync_playwright() as pw:
     snap('authored')
     click('Stop')
     expect(page.get_by_role('switch', name='Preview Entered')).not_to_be_checked()
+
+    # Begin with a saved ordinary End pass. Configure the break entirely in Echo.
+    project = json.loads((folder / 'Forest.echoproj').read_text())
+    project['samples'][0]['name'] = 'OPENING'
+    project['samples'][1]['name'] = 'Outro'
+    project['arrangements'] = [
+        dict(
+            id='repeat',
+            name='OPENING',
+            start='loop',
+            variables=[
+                dict(id='gate', name='Skip', type='bool', default=False),
+                dict(id='left', name='Passes', type='integer', default=5),
+            ],
+            nodes=[
+                dict(
+                    id='loop',
+                    type='loop',
+                    name='Loop',
+                    x=0,
+                    y=32,
+                    iterations=dict(infinite=True),
+                    body='opening',
+                    done='end',
+                ),
+                dict(id='opening', type='play', sample='Exploration', next='sub', x=250, y=30),
+                dict(
+                    id='sub', type='arithmetic', input='left', op='-', value=1, next='return', x=458, y=0
+                ),
+                dict(id='return', type='endPass', loop='loop', x=755, y=190),
+                dict(id='outro', type='play', sample='Alert', next='end', x=1018, y=300),
+                dict(id='end', type='end', x=1050, y=437),
+                dict(id='value', type='input', input='left', x=158, y=329),
+            ],
+        )
+    ]
+    (folder / 'plain.echoproj').write_text(json.dumps(project))
+    load('plain.echoproj', 'Forest.wav')
+    expect(page.locator('.samples')).to_be_visible()
+    click('Arrangement')
+    back = page.locator('.node.endPass')
+    back.locator('.nodehead').click()
+    expect(button('Off')).to_have_attribute('aria-pressed', 'true')
+    expect(back.locator('.pin')).to_have_count(0)
+    click('If')
+    expect(field('Input')).to_have_value('gate')
+    connect(page.locator('.outlet'), back.locator('[data-port=input]'))
+    expect(field('Input')).to_have_value('left')
+    field('Condition').select_option('<=')
+    expect(page.locator('.data-wire')).to_have_count(2)
+    connect(back.locator('.pin .socket'), page.locator('[data-node=outro]'))
+    expect(field('Break destination')).to_have_value('outro')
+    click('Always')
+    expect(field('Input')).to_have_count(0)
+    expect(field('Break destination')).to_have_value('outro')
+    click('Off')
+    expect(back.locator('.pin')).to_have_count(0)
+    click('Undo (Ctrl+Z)')
+    click('Undo (Ctrl+Z)')
+    back.locator('.nodehead').click()
+    expect(field('Condition')).to_have_value('<=')
+    expect(field('Break destination')).to_have_value('outro')
+    snap('end-pass-condition')
+    click('Play / pause (Space)')
+    expect(page.locator('.playing')).to_contain_text('OPENING')
+    click('Play / pause (Space)')
+    jump('19.5')
+    expect(field('Passes')).to_have_value('1')
+    expect(page.locator('.playing')).to_contain_text('OPENING')
+    jump('20.5')
+    expect(field('Passes')).to_have_value('0')
+    expect(page.locator('.playing')).to_contain_text('Outro')
+    expect(back.locator('.pin')).to_have_class('pin mint')
+    expect(button('Exit loop')).to_be_disabled()
+    snap('end-pass-break')
+    click('Stop')
+    save('Save project', 'break.echoproj')
+    click('Export')
+    save('Export file', 'break.dndsound')
+    for files in [('break.echoproj', 'Forest.wav'), ('break.dndsound',)]:
+        load(*files)
+        expect(page.locator('.samples')).to_be_visible()
+        click('Arrangement')
+        back.locator('.nodehead').click()
+        expect(field('Condition')).to_have_value('<=')
+        expect(field('Break destination').locator('option:checked')).to_contain_text('Outro')
+        click('Play / pause (Space)')
+        expect(page.locator('.playing')).to_contain_text('OPENING')
+        jump('20.125')
+        expect(page.locator('.playing')).to_contain_text('Outro')
+        click('Stop')
     assert not errors, errors
     browser.close()
     print(
-        'Sample and arrangement seeks, worklet playback, fan-out wiring, variable edits and reload passed.'
+        'Sample and arrangement seeks, worklet playback, fan-out wiring, End pass breaks and reload passed.'
     )

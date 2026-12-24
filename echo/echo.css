@@ -843,7 +843,7 @@ tbody tr:hover {
 .node.play .nodehead svg {
   font-size: 15px;
 }
-.node.endPass .nodehead {
+.node.endPass:not(.has-break) .nodehead {
   font-size: 13px;
   padding: 0 10px;
 }
@@ -1012,6 +1012,33 @@ tbody tr:hover {
   font-size: 14px;
   text-align: center;
   padding: 6px;
+}
+.break-condition {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  grid-template-rows: 39px 39px;
+  padding: 4px 15px 0;
+  align-items: center;
+  color: var(--muted);
+}
+.break-condition span:nth-child(even) {
+  color: #8bcfff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.has-break .return {
+  position: absolute;
+  bottom: 13px;
+  left: 15px;
+  right: 68px;
+  padding: 0;
+  text-align: left;
+  color: var(--muted);
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .banktray {
   display: flex;
@@ -1264,6 +1291,7 @@ tbody tr:hover {
 .node .outlet:hover {
   background: white;
 }
+.node.endPass:has(.break-condition) .inlet,
 .node.arithmetic .inlet,
 .node.set .inlet,
 .node.switch .inlet,

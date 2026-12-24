@@ -1,8 +1,21 @@
 import { inputKind, operand, timings } from './adaptive.js'
-import { check, validate, arithmeticOps, opcodes, positions, sampleName } from './model.js'
+import {
+  check,
+  validate,
+  extendedNode,
+  hasBreak,
+  arithmeticOps,
+  opcodes,
+  positions,
+  sampleName,
+} from './model.js'
 import { positionBankNodes } from './graph.js'
 import { pcmBytes, adxBytes } from './formats.js'
 
+// DNB2 stores a breaking End pass as a distinct opcode. This keeps older
+// readers from silently treating a Break route as a normal loop return.
+const BREAK = 9
+const ALWAYS = 0xffffffff
 const scratch = new DataView(new ArrayBuffer(4))
 function bits(value) {
   scratch.setFloat32(0, Number(value))
@@ -16,7 +29,7 @@ export function compileBank(p, audio, compression = 'PCM16', preview = false) {
     (a) =>
       (p.version === 2 && a.variables.length) ||
       a.grid ||
-      a.nodes.some((n) => n.music || ['set', 'input', 'arithmetic'].includes(n.type)) ||
+      a.nodes.some(extendedNode) ||
       a.variables.some((v) => inputKind(v) > 1 || v.min != null || v.max != null || v.description),
   )
   const defs = [],
@@ -116,16 +129,25 @@ export function compileBank(p, audio, compression = 'PCM16', preview = false) {
             dest(n.next),
           )
           break
-        case 'if':
+        case 'endPass':
+        case 'if': {
+          const exit = hasBreak(n)
+          if (n.type === 'endPass' && !exit) {
+            row.push(dest(n.loop))
+            break
+          }
+          if (exit) row[0] = BREAK
+          const always = exit && n.breakMode === 'Always'
           row.push(
-            variable(n.input),
-            positions.indexOf(n.op),
-            bits(n.value ?? 0),
-            dest(n.yes),
-            dest(n.no),
-            n.rhs ? variable(n.rhs) + 1 : 0,
+            always ? ALWAYS : variable(n.input),
+            always ? 0 : positions.indexOf(n.op),
+            always ? 0 : bits(n.value ?? 0),
+            dest(exit ? n.loop : n.yes),
+            dest(exit ? n.breakTo : n.no),
+            !always && n.rhs ? variable(n.rhs) + 1 : 0,
           )
           break
+        }
         case 'switch':
           row.push(variable(n.input), cases.length, n.cases.length, dest(n.default))
           for (const c of n.cases)
@@ -143,9 +165,6 @@ export function compileBank(p, audio, compression = 'PCM16', preview = false) {
           )
           break
         }
-        case 'endPass':
-          row.push(dest(n.loop))
-          break
       }
       while (row.length < 8) row.push(0)
       nodes.push(row)
@@ -274,7 +293,7 @@ export function readBank(data, codec, source) {
         t = N + 8 * j
       const at = (k) => word(t + k),
         dest = (k) => 'n' + at(k)
-      const n = { id: 'n' + j, type: opcodes[at(0)] }
+      const n = { id: 'n' + j, type: at(0) === BREAK ? 'endPass' : opcodes[at(0)] }
       const variable = (index) => variables[index - v0]
       const val = (k) => {
         const v = variable(at(1))
@@ -317,14 +336,24 @@ export function readBank(data, codec, source) {
         case 'set':
           Object.assign(n, { input: variable(at(1)).id, value: val(t + 2), next: dest(3) })
           break
+        case 'endPass':
         case 'if':
+          if (at(0) === BREAK) {
+            Object.assign(n, {
+              loop: dest(4),
+              breakTo: dest(5),
+              breakMode: at(1) === ALWAYS ? 'Always' : 'If',
+            })
+            if (n.breakMode === 'Always') break
+          } else if (n.type === 'endPass') {
+            n.loop = dest(1)
+            break
+          } else Object.assign(n, { yes: dest(4), no: dest(5) })
           Object.assign(n, {
             input: variable(at(1)).id,
             op: positions[at(2)],
             value: val(t + 3),
             rhs: at(6) ? variable(at(6) - 1).id : undefined,
-            yes: dest(4),
-            no: dest(5),
           })
           break
         case 'switch':
@@ -346,9 +375,6 @@ export function readBank(data, codec, source) {
             done: dest(5),
             exitIf: at(6) ? variable(at(6) - 1).id : undefined,
           })
-          break
-        case 'endPass':
-          n.loop = dest(1)
           break
       }
       return n

@@ -18,6 +18,8 @@ export function size(node) {
     case 'play':
       return [152, 87]
     case 'endPass':
+      if (node.breakMode === 'If') return [216, 179]
+      if (node.breakMode === 'Always') return [216, 88]
       return [116, 76]
     case 'end':
       return [97, 42]
@@ -32,6 +34,8 @@ export function outputY(node, index) {
       return size(node)[1] - (index ? 22 : 58)
     case 'switch':
       return 111 + 41 * index
+    case 'endPass':
+      return size(node)[1] - 24
     case 'arithmetic':
       return 224
     case 'set':
