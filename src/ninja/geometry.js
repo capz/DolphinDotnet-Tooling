@@ -1,6 +1,9 @@
 import * as T from 'three'
 import {check} from './binary.js'
 
+// Geometry clones and UV splits carry this tag without exporting a GLB extra.
+export const njStrips=Symbol('NJ strip geometry')
+
 // Keep corner attributes independent. The same position can have different
 // UVs, colors and normals on opposite sides of a seam.
 export class Primitive{
@@ -30,19 +33,22 @@ export class Primitive{
       }
     }
   }
-  triangles(primitive,count,reverse=false){
+  triangles(primitive,count,clockwise){
     const base=this.count-count
     check(count>=3&&[144,152,160].includes(primitive)&&(primitive!==144||count%3===0),'Invalid GX primitive.')
     for(let i=0;i<count-2;i+=primitive===144?3:1){
       const a=primitive===160?base:base+i,b=base+i+1,c=base+i+2
-      if(reverse!==!!(primitive===152&&i%2))this.indices.push(a,b,c)
-      else this.indices.push(a,c,b)
+      // Convert the first face to CCW. Only strips alternate winding.
+      const odd=primitive===152&&i%2===1
+      if(clockwise!==odd)this.indices.push(a,c,b)
+      else this.indices.push(a,b,c)
     }
   }
   finish(parent,state){
     if(!this.count)return
     check(--this.ctx.budget.meshes>=0,'Scene exceeds the mesh budget.')
     const g=new T.BufferGeometry()
+    if(this.ctx.format==='NJ')g.userData[njStrips]=true
     const attr=(name,values,n)=>g.setAttribute(name,new T.Float32BufferAttribute(values,n))
     attr('position',this.positions,3)
     attr('uv',this.uv,2)
@@ -136,7 +142,7 @@ export function gj(ctx,{mesh,bone}){
           out.vertex({position,normal,color:color===null?null:[0,1,2,3].map(d=>r.u8(color+d)/255),
             uv:uv===null?null:[r.i16(uv)/255,r.i16(uv+2)/255]})
         }
-        out.triangles(mode,n)
+        out.triangles(mode,n,true) // GX front faces start clockwise.
       }
       out.finish(bone,state)
     }

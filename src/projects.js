@@ -2,6 +2,7 @@ import {checkTints} from './tints.js'
 import * as T from 'three'
 import {demoAsset,readAsset,mats,slots} from './assets.js'
 import {appliedOptimization,destination,optimizerSession,remember} from './atlasBaker.js'
+import {njStrips} from './ninja/geometry.js'
 import {copyCorners} from './polygon.js'
 import {bonesOf,validateRig} from './rig.js'
 import {checkFit} from './eyeProfile.js'
@@ -11,6 +12,21 @@ const uvNames=g=>Object.keys(g.attributes).filter(k=>/^uv\d*$/.test(k))
 const triangles=g=>(g.index||g.attributes.position).count/3
 const png=canvas=>new Promise((resolve,reject)=>canvas.toBlob(
   blob=>blob?resolve(blob):reject(Error('Could not encode an edited texture.')),'image/png'))
+
+// Version 5 projects store NJ triangle corners in the order used by 0.19.4.
+// Swap on both read and write so existing UV splits still map to the same
+// source vertices. Only touch the private index copy, never the live mesh.
+function projectIndices(geometry,values){
+  const indices=new Uint32Array(values)
+  if(geometry.userData[njStrips]){
+    for(let i=0;i<indices.length;i+=3){
+      const b=indices[i+1]
+      indices[i+1]=indices[i+2]
+      indices[i+2]=b
+    }
+  }
+  return indices
+}
 
 // Imported files retain all of their rigging, animations, FBX material groups
 // and vertex attributes. Save UVs, split corners and texture replacements
@@ -31,7 +47,7 @@ async function snapshot(writer,asset){
       bindings.push({mi,slot,texture:textures.get(t)})
     }
     meshes.push({name:mesh.name,count:triangles(g),vertices:g.attributes.position.count,
-      index:g.index?writer.add(new Uint32Array(g.index.array)):null,uv,bindings})
+      index:g.index?writer.add(projectIndices(g,g.index.array)):null,uv,bindings})
   }
   return {meshes,images}
 }
@@ -77,7 +93,7 @@ function geometryFor(reader,original,saved){
   if(original.index){
     const bytes=reader.get(saved.index)
     if(bytes.length!==original.index.count*4)invalid(mismatch)
-    const indices=new Uint32Array(bytes.slice().buffer),copies=new Array(extra).fill(-1)
+    const indices=projectIndices(original,bytes.slice().buffer),copies=new Array(extra).fill(-1)
     for(const [i,id] of indices.entries()){
       const src=original.index.getX(i)
       if(id===src)continue
