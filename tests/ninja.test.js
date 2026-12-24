@@ -236,3 +236,25 @@ test('standalone GVRs open as editable surfaces with upright textures',async()=>
   assert.equal(view.root.children[0].geometry.attributes.uv.getY(0),0)
   assert.throws(()=>buildScene(lib,{model:'',texture:'missing'},pixels),/Missing texture/)
 })
+
+test('external GVMs bind to the owning object archive or extracted folder',async()=>{
+  const pack=archive(),v=new DataView(pack.buffer)
+  v.setUint32(4,1);v.setUint32(108,0);v.setUint32(112,0)
+  for(const [name,bytes] of [['bm_obj_demo.bml',pack],['root/bm_obj_demo__area/mesh.gj',gj()]]){
+    const lib=await library({[name]:bytes,'obj_demo.gvm':gx(6),'other.gvm':gx(0)})
+    assert.equal(select(lib).texture,'1')
+  }
+})
+
+test('one loose GVR can supply a later named material slot',async()=>{
+  const table=new Uint8Array(48),v=new DataView(table.buffer)
+  v.setUint32(0,8);v.setUint32(4,2);v.setUint32(8,32);v.setUint32(20,40)
+  table.set(new TextEncoder().encode('missing'),32)
+  table.set(new TextEncoder().encode('shirt'),40)
+  const data=gj()
+  new DataView(data.buffer).setUint32(8+240,1)
+  const lib=await library({'mesh.gj':new Uint8Array([...wrapper('GJTL',table),...data]),'0012_shirt.gvr':gx(6)})
+  const scene=build(lib)
+  assert.ok(mesh(scene).material.map)
+  assert.deepEqual(scene.issues,[])
+})

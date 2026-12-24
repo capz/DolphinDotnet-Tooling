@@ -13,6 +13,12 @@ function materials(model,archive,session){
     const key=stem(t.name)
     byName.set(key,byName.has(key)?null:t)
   }
+  // A single loose archive member may be for a later named slot. Avoid
+  // applying it to slot zero when the model actually names that file.
+  if(archive?.loose&&model.names.length){
+    const key=stem(archive.name).replace(/^\d+_/,'')
+    if(model.names.some(name=>stem(name)===key))byName.set(key,textures[0])
+  }
   const wrap=[T.ClampToEdgeWrapping,T.RepeatWrapping,T.MirroredRepeatWrapping]
   function resolve({texture:id,wrapS=1,wrapT=1,point=false}){
     if(id==null)return null

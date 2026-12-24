@@ -190,6 +190,9 @@ export function lookup(lib,id,kind){
 const folder=s=>s.slice(0,s.lastIndexOf('/')+1)
 export function defaults(lib,model){
   const {name,group,member}=model,base=stem(name)
+  // Object packs can keep their shared GVM next to the BML. Extracted
+  // directories use the archive name, sometimes with a disambiguation suffix.
+  const owner=member!=null?stem(group):basename(folder(group).slice(0,-1)).toLowerCase().split('__')[0]
   function score(x){
     if(x.group===group&&member!=null&&member===x.member)return 100
     const match=stem(x.name)===base||stem(x.name)===base.replace(/[nd]$/,'')||
@@ -200,6 +203,10 @@ export function defaults(lib,model){
     if(model.names?.length&&x.textures){
       const names=new Set(x.textures.map(t=>stem(t.name)))
       if(model.names.every(s=>names.has(stem(s))))return same?75:55
+    }
+    if(owner&&x.kind==='texture'&&x.member==null){
+      if(stem(x.name)===owner)return 72
+      if(stem(x.name)===owner.replace(/^bm_/,''))return 70
     }
     if(x.bank&&explicitBank)return 30
     if(x.group===group)return 40
