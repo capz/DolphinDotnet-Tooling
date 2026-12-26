@@ -41,6 +41,7 @@ In **LOD Compare**, pick a different mode on each side and keep **Link cameras**
 - **UV Editor** works on an existing UV set. Select a vertex, edge, polygon or island and drag. Shift-click to add to the selection. Right-drag pans the atlas. Scroll zooms. Select all enables whole-map transforms. Use the U and V controls to nudge by pixels. Positive V follows the source UV convention.
 - **Optimize** assigns more of a 256, 128, 64 or 32 px atlas to the parts of a model you want to keep sharp. Paint priorities on the source, preview every level and apply all UV and image changes together.
 - **Animation** plays imported clips, shows the skeleton and lets you adjust bones. You can also edit joints in the rest pose on a rig without clips.
+- **Printing Tools** creates a separate static print draft of the selected LOD, checks mesh topology, previews conservative repairs, and exports STL or 3MF at a physical scale.
 - **Eyes** previews AnimalTown’s 22 animated eye meshes on a rigged villager. You can place each eye, choose allowed presets and set the in-game default.
 - **Drag texture in 3D** is available in **UV Editor** in Polygon and Island modes. Turn it on and left-drag a detail directly on the model. The texture follows the pointer while the UV outline moves the opposite way on the atlas. Shift-click to add polygons or islands on the same mesh and drag any one of them to move the group. Enable **Snap to pixels** for whole-pixel steps.
 - **Polygon and island transforms** use the center of the initial selection bounds. Drag any corner to scale both axes uniformly. Drag the circular handle to rotate clockwise or counterclockwise. Hold Shift while rotating for 15° increments. Selected faces or islands move, scale and rotate together. The 3D view updates while you drag. Escape cancels a drag.
@@ -50,6 +51,17 @@ In **LOD Compare**, pick a different mode on each side and keep **Link cameras**
 - **Seam padding** copies edge colors into unused pixels before smooth downsizing and after resizing. For tightly packed atlases, inspect the result at multiple distances. For transformed or repeating UVs outside the atlas disable padding. The tool preserves normalized UVs when resizing. It does not repaint textures to follow moved islands or reconnect broken normals. Changing coordinates can introduce new seams. Save a full-size copy before reducing images and resize from that master each time.
 - **DolphinDotNet** creates a new folder for the successful `.dndmodel` files and `Export.txt`. Choose 256 px and two mip levels as a starting point for props. Check the report for the package and texture memory estimate. If the material uses unsupported PBR effects, inspect the effect of diffuse approximation in game before accepting it. It may discard normal and metallic shading.
 - **glTF 2.0** writes embedded GLB. The export panel creates one GLB per LOD, zipped together for multiple levels. If preparation fails for a level, the ZIP contains the successful levels and the dialog lists the errors. File → Save GLB copy keeps all variants in a single document at their edited sizes. Some viewers show these groups simultaneously. The editor does not write FBX.
+
+### Prepare a model for 3D printing
+
+1. Open a model and select **Printing Tools**. Choose a source LOD, target height in millimeters, nozzle diameter and print volume. A static draft is made from the chosen level and its mesh transforms; the source model, UVs and textures remain unchanged.
+2. Select **Issues** or click a diagnostic row to highlight detected defects. The report checks geometric edges, winding, closed-shell volume, duplicate and degenerate faces, and connected shells. The thin-component check uses the smallest shell envelope dimension compared with the nozzle diameter; it does not measure local wall thickness.
+3. Choose repair options and click **Preview repairs**. Review the result before clicking **Apply repairs** or **Discard preview**. Vertex welding and face cleanup operate within each original mesh part; optional hole caps are limited to small convex planar boundaries up to 10 mm. Use Undo and Redo for applied repairs or material changes.
+4. Choose solid colors for the imported materials. Reuse colors for multi-material printing. This does not turn painted texture details into separate printable volumes.
+5. Export **3MF** with millimeter coordinates and base-material colors, or binary **STL** for geometry only. Output is aligned to Z-up with the lowest point on the bed; blocking topology defects, pending repair previews and oversized models prevent export.
+
+Print drafts and settings are kept in memory per source and LOD while editing. Source changes invalidate the drafts. They are not included in .tdproj files, so export before closing or modifying the source. These tools do not perform boolean solid unions, self-intersection detection, local wall-thickness analysis, support generation or slicing; inspect every mesh and material assignment in your slicer before printing. 3MF colors use the standard base-material representation, not a particular printer's filament/profile metadata.
+
 
 ### Fit AnimalTown villager eyes
 

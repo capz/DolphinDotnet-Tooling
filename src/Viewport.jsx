@@ -216,9 +216,9 @@ function studio(canvas,asset,slot,onBand) {
     dispose:()=>{gx.dispose();releaseMaterials();clearDecoration?.();eyes?.dispose();axes?.dispose();ground.geometry.dispose();ground.material.dispose();overlay.dispose();env.dispose();renderer.dispose()}}
 }
 
-export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,selection,onTextureDrag,stopTextureDrag,brush,decorate,brushRadius,children,tint}){
+export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,selection,onTextureDrag,stopTextureDrag,brush,decorate,brushRadius,children,tint,studioOnly=false}){
   const canvas=useRef(),viewer=useRef(),[pan,setPan]=useState(false)
-  const [settings,setSettings]=useState(()=>views.previews?.[slot]??defaultPreview)
+  const [settings,setSettings]=useState(()=>studioOnly?defaultPreview:views.previews?.[slot]??defaultPreview)
   const [automatic,setAutomatic]=useState(128)
   const game=settings.mode==='AnimalTown'&&settings.game
   function configure(patch){
@@ -317,17 +317,17 @@ export function Viewport({asset,index,choose,slot,views,rev,wire,setWire,onPick,
       {asset.variants.map((l,i)=><option key={i} value={i}>{l.label}</option>)}
     </select>}
     {children}
-    <select className="preview-mode" aria-label={'Preview mode '+slot} value={settings.mode}
+    {!studioOnly&&<select className="preview-mode" aria-label={'Preview mode '+slot} value={settings.mode}
       onChange={e=>configure({mode:e.target.value})}>
       <option>Studio</option><option>GameCube GX</option><option>AnimalTown</option>
-    </select>
+    </select>}
     <div className="tools">
       <button title="Pan with left mouse" className={pan?'on':''} onClick={()=>{if(stopTextureDrag?.()!==false)setPan(true)}}><ArrowsOutCardinal/></button>
       <button title="Orbit with left mouse" onClick={()=>{stopTextureDrag?.();setPan(false)}}><ArrowsClockwise/></button>
       <button title="Toggle wireframe" className={wire?'on':''} onClick={()=>setWire(!wire)}><Polygon/></button>
       <button title="Frame model" onClick={()=>viewer.current.reset()}><FrameCorners/></button>
     </div></div>
-    <PreviewControls {...{slot,settings,automatic}} change={configure}/>
+    {!studioOnly&&<PreviewControls {...{slot,settings,automatic}} change={configure}/>}
   </section>
 }
 
