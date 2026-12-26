@@ -13,14 +13,15 @@ import {ExportResults} from './ExportResults'
 import {Animation} from './Animation'
 import {Assets} from './Assets.jsx'
 import {addSources,sessionFor} from './ninja/library.js'
-import {Tints} from './Tints'
+import {Tints} from './Tints.jsx'
 import {Eyes} from './Eyes'
+import {PrintingTools} from './PrintingTools'
 import {droppedFiles} from './ninja/batch.js'
 import {extensions} from './ninja/catalog.js'
 
 // Persisted tab numbers are part of the project format.
-const tabs=['Texture','UV Editor','Optimize','LOD Compare','Animation','Eyes','Tints','Assets']
-const order=[0,1,2,3,4,5,7,6]
+const tabs=['Texture','UV Editor','Optimize','LOD Compare','Animation','Eyes','Tints','Assets','Printing Tools']
+const order=[0,1,2,3,4,5,7,6,8]
 const isSourceSelection=files=>files?.length&&!files.some(f=>/\.(glb|fbx|tdproj)$/i.test(f.name))
 const options=values=>values.map(v=>[v,v])
 function ExportPanel({asset,index,notify,busy,setBusy,selected,setSelected}){
@@ -94,6 +95,8 @@ function App(){
   const [rev,Rev]=useState(0),[distance,Distance]=useState(2),[dialog,Dialog]=useState(''),[drag,Drag]=useState(false)
   const [drag3D,setDrag3D]=useState(false)
   const views=useRef({linked:true}).current,file=useRef(),timer=useRef(),history=useRef({past:[],future:[]}).current
+  const printCache=useRef({source:null,sessions:new Map()}).current,printActions=useRef(null)
+  const [printHistory,setPrintHistory]=useState({past:0,future:0,dirty:false})
   const [draft,setDraft]=useState(null)
   const [selected,setSelected]=useState(null)
   const projectFile=useRef()
@@ -103,6 +106,11 @@ function App(){
   const [brush,setBrush]=useState(null)
   const [,refreshBrush]=React.useReducer(n=>n+1,0)
   useEffect(()=>()=>brush?.dispose(),[brush])
+  useEffect(()=>{
+    if(tab!==8&&printCache.source&&printCache.source!==asset?.root.uuid+':'+rev){
+      printCache.source=null;printCache.sessions.clear();setPrintHistory({past:0,future:0,dirty:false})
+    }
+  },[asset,rev,tab])
   function leaveBrush(){
     if(draft?.past.length||draft?.restored){
       notify('Apply the optimization or cancel the preview first.')
@@ -117,7 +125,7 @@ function App(){
   }
   function Tab(i){
     if(i===tab||!leaveBrush())return
-    if(i===2&&!asset)return
+    if((i===2||i===8)&&!asset)return
     try{setDraft(i===2?{...newDraft(asset),previousTab:tab}:null)}
     catch(e){notify(e.message);return}
     setTab(i)
@@ -125,8 +133,9 @@ function App(){
   function openPreview(target){
     if(!showing||busy)return
     if(!browsing){Tab(target);return}
-    if(history.past.length&&!window.confirm('Discard current editor changes and open the preview?'))return
+    if((history.past.length||printHistory.dirty)&&!window.confirm('Discard current editor changes and open the preview?'))return
     history.past.length=history.future.length=0
+    printCache.source=null;printCache.sessions.clear();setPrintHistory({past:0,future:0,dirty:false})
     setAsset(showing);Index(0);Left(0);Distance(2);setSelected(null);setDrag3D(false)
     setBrush(null);setDraft(null);setTab(target);update()
   }
@@ -154,7 +163,7 @@ function App(){
   const update=()=>Rev(v=>v+1)
   function notify(s){clearTimeout(timer.current);Msg(s);timer.current=setTimeout(()=>Msg(''),7000)}
   function reset(){
-    for(const k of ['a','b','edit','rig','eyes','tints'])views[k]?.reset()
+    for(const k of ['a','b','edit','rig','eyes','tints','printing'])views[k]?.reset()
     Distance(2)
   }
   function changeDistance(value){
@@ -165,6 +174,7 @@ function App(){
   }
   function undo(){
     if(browsing)return
+    if(tab===8)return printActions.current?.undo()
     if(draft)return draft.step(false)
     if(brush)return brush.step(false)
     const command=history.past.pop()
@@ -172,6 +182,7 @@ function App(){
   }
   function redo(){
     if(browsing)return
+    if(tab===8)return printActions.current?.redo()
     if(draft)return draft.step(true)
     if(brush)return brush.step(true)
     const command=history.future.pop()
@@ -193,7 +204,7 @@ function App(){
     const project=files?.find(f=>/\.tdproj$/i.test(f.name))
     if(project&&files.length!==1)return notify('Open one .tdproj file by itself. It includes its model and textures.')
     if(brush?.dirty)return notify('Apply the blend or cancel the preview first.')
-    if(asset&&(draft?.past.length||history.past.length)&&!window.confirm('Discard current edits and open another file?'))return
+    if(asset&&(draft?.past.length||history.past.length||printHistory.dirty)&&!window.confirm('Discard current edits and open another file?'))return
     Busy(project?'Opening project…':'Opening model…');Msg('')
     try{
       const restored=project?await openProject(project):null
@@ -207,6 +218,7 @@ function App(){
       const next=restored?.session?{...newDraft(data,restored.session),previousTab:workspace.tab,restored:true}:null
       // Replace the live document only after all layers and regions validate.
       history.past.length=history.future.length=0
+      printCache.source=null;printCache.sessions.clear();setPrintHistory({past:0,future:0,dirty:false})
       setBrowser(sources||(data.ninja?sessionFor(data):null))
       Left(workspace.left);Index(workspace.index);setAsset(data);setSelected(null);setDrag3D(false);Distance(2)
       setBrush(null);setDraft(next);setTab(next?2:workspace.tab);update()
@@ -223,14 +235,15 @@ function App(){
       }
       if(e.key==='Escape'){Menu('');Dialog('');Msg('')}
       if(e.defaultPrevented||!(e.ctrlKey||e.metaKey)||e.target.matches('input[type=number],input[type=text],input[type=search]')||busy)return
-      const k=e.key.toLowerCase(),fn={o:picker,z:e.shiftKey?redo:undo,y:redo,s:e.shiftKey?saveProgress:save,e:()=>openPreview(3)}[k]
+      const k=e.key.toLowerCase(),fn={o:picker,z:e.shiftKey?redo:undo,y:redo,s:e.shiftKey?saveProgress:save,e:()=>tab===8?notify('Use Export 3MF or Export STL in Printing Tools.'):openPreview(3)}[k]
       if(fn){e.preventDefault();fn()}
     }
-    const before=e=>{if(draft?.past.length||brush?.dirty||history.past.length){e.preventDefault();e.returnValue=true}}
+    const before=e=>{if(draft?.past.length||brush?.dirty||history.past.length||printHistory.dirty){e.preventDefault();e.returnValue=true}}
     window.addEventListener('keydown',key);window.addEventListener('beforeunload',before)
     return ()=>{window.removeEventListener('keydown',key);window.removeEventListener('beforeunload',before)}
   })
   async function save(){
+    if(tab===8)return notify('Use Export 3MF or Export STL to save the print draft.')
     if(draft)return notify('Apply the optimization or cancel the preview before saving a GLB. Use Ctrl+Shift+S to save this project.')
     if(!showing||!leaveBrush())return
     Busy('Embedding textures…')
@@ -242,8 +255,10 @@ function App(){
     if(brush?.dirty)return notify('Apply the blend or cancel the brush preview before saving the project.')
     Busy('Saving project…')
     try{
-      const project=await saveProject(showing,draft,{tab:draft?.previousTab??tab,index:browsing?0:index,left:browsing?0:left})
+      const workspaceTab=draft?.previousTab??tab
+      const project=await saveProject(showing,draft,{tab:workspaceTab===8?0:workspaceTab,index:browsing?0:index,left:browsing?0:left})
       saveBlob(project,showing.stem+'.tdproj')
+      if(tab===8)return notify('Source project saved. Print drafts are separate; export them from Printing Tools.')
       notify('Project copy prepared · '+showing.stem+'.tdproj')
     }catch(e){notify('Could not save project. '+e.message)}finally{Busy('')}
   }
@@ -271,17 +286,17 @@ function App(){
       <button className="filename" title="Open a GLB, FBX, GameCube asset or project (Ctrl+O)" onClick={picker}><File/><span>{showing?.name||'Open model…'}{!browsing&&(history.past.length||draft?.past.length)?' *':''}</span></button>
       <div className="tools">
         <button onClick={picker} title="Open model"><FolderOpen/></button>
-        <button onClick={undo} title="Undo" disabled={browsing||!(draft??brush?.paint??history).past.length}><ArrowArcLeft/></button>
-        <button onClick={redo} title="Redo" disabled={browsing||!(draft??brush?.paint??history).future.length}><ArrowArcRight/></button>
+        <button onClick={undo} title="Undo" disabled={browsing||!(tab===8?printHistory.past:(draft??brush?.paint??history).past.length)}><ArrowArcLeft/></button>
+        <button onClick={redo} title="Redo" disabled={browsing||!(tab===8?printHistory.future:(draft??brush?.paint??history).future.length)}><ArrowArcRight/></button>
         <button className="save-project" onClick={saveProgress} disabled={!showing||!!busy} title="Save project (Ctrl+Shift+S)"><FloppyDisk/>Save project</button>
-        {tab!==3&&<button className="export-shortcut" disabled={!showing} onClick={()=>openPreview(3)}><DownloadSimple/>Export</button>}
+        {tab!==3&&tab!==8&&<button className="export-shortcut" disabled={!showing} onClick={()=>openPreview(3)}><DownloadSimple/>Export</button>}
       </div>
       <DolphinWordmark/>
     </header>
     <div className="tabs">{order.map(i=><button key={i} className={tab===i?'current':''} onClick={()=>{Tab(i);Distance(2)}}>{tabs[i]}</button>)}</div>
-    {asset||tab===7?<div className={'workspace'+(tab===7?' assets-workspace':tab===4?' animation-workspace':tab===5?' eyes-workspace':tab===6?' tint-workspace':'')}>
+    {asset||tab===7?<div className={'workspace'+(tab===7?' assets-workspace':tab===4?' animation-workspace':tab===5?' eyes-workspace':tab===6?' tint-workspace':tab===8?' printing-workspace':'')}>
       {tab===7?<Assets session={browser} editor={asset} {...{views,rev,index,notify,add}} choose={Index}
-        open={openPreview} update={setBrowser}/>:tab===6?<Tints key={asset.root.uuid} {...state} {...{index,record}} choose={Index}/>:tab===5?<Eyes key={asset.root.uuid} {...state} {...{index,record}} choose={Index}/>:
+        open={openPreview} update={setBrowser}/>:tab===8?<PrintingTools {...{asset,index,views,notify}} sourceRev={rev} choose={Index} cache={printCache} actions={printActions} reportHistory={setPrintHistory}/>:tab===6?<Tints key={asset.root.uuid} {...state} {...{index,record}} choose={Index}/>:tab===5?<Eyes key={asset.root.uuid} {...state} {...{index,record}} choose={Index}/>:
       tab===4?<Animation key={asset.root.uuid} {...state} {...{index,record}} choose={Index}/>:tab===3?<><div className="compare">
         <div className="bar">
           <Switch value={link} set={v=>{if(v)views.b?.copy(views.a);Link(v)}}>{link?<LinkSimple/>:<LinkSimpleBreak/>}Link cameras</Switch>
@@ -317,6 +332,7 @@ function App(){
       <p>In Animation, choose a clip and press Play. Pause and select a bone to move or rotate it. Joint pivot moves the bend point while preserving the resting mesh. Ctrl+Z undoes a correction.</p>
       <p>In Tints, use Add tint and Apply tint to approve up to seven colors. Original is always available. Save or export after applying your changes. The selected tint is a preview only.</p>
       <p>In Eyes, preview a preset and use + to approve it. Drag the first row to change the default. Drag an eye to place it or a handle to resize. Use Side to set depth.</p>
+      <p>Printing Tools prepares a separate static mesh draft at a physical scale. Analyze and preview repairs, then export STL or 3MF. Print drafts do not alter the source model or get saved inside a .tdproj.</p>
       <p>Ctrl+Shift+S saves a .tdproj with the model, images and optimizer marks, even during preview. Open it from File → Open project. Ctrl+S saves a GLB copy. LOD Compare exports separate files.</p>
       <p>FBX is an import format. Save the original for constraints, animation curves and other authoring features that GLB may omit.</p>
     </section></div>}

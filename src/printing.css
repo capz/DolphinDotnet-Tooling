@@ -1,0 +1,33 @@
+.printing-workspace{grid-template-columns:minmax(0,1fr) clamp(315px,27%,420px)}
+.print-view{display:grid;grid-template-rows:3em minmax(0,1fr);min-width:0;min-height:0}
+.print-bar{gap:.65em}
+.print-bar .seg{flex:0 1 auto;align-items:center}
+.print-bar .seg span{margin-right:.7em}
+.print-bar .seg button{padding-inline:.8em}
+.print-panel .section{padding:1em var(--gap);gap:.65em}
+.print-panel .section h2{margin-bottom:.1em}
+.print-panel .section h3{margin:0}
+.print-panel .row select{width:53%}
+.print-issues{display:grid;gap:2px}
+.print-issues button{width:100%;justify-content:space-between;border:1px solid var(--line);border-radius:4px;padding:.38em .55em;font-size:.92em;gap:.45em}
+.print-issues button.on{border-color:var(--accent);color:var(--fg)}
+.print-issues button:disabled{opacity:1;cursor:default}
+.print-issues button span{flex:1;text-align:left}
+.print-issues b{font-weight:550;font-variant-numeric:tabular-nums}
+.print-issues i{width:.68em;height:.68em;flex:none;border-radius:50%;background:#7b7b8b}
+.print-issues i.ok{background:#54cb91}
+.print-issues i.error{background:#fb6262}
+.print-issues i.warning{background:#ffbc46}
+.print-check{display:flex;align-items:center;gap:.65em;font-size:.94em;cursor:pointer}
+.print-check input{width:1.15em;height:1.15em;margin:0;accent-color:var(--accent)}
+.print-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5em}
+.print-actions button{font-size:.89em}
+.print-materials{display:grid;gap:.4em;max-height:12em;overflow:auto}
+.print-materials label{display:flex;align-items:center;gap:.6em;min-width:0;font-size:.9em}
+.print-materials label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.print-materials input{width:2em;height:1.65em;padding:0;border:1px solid var(--outline);background:var(--input);border-radius:4px;cursor:pointer;flex:none}
+.print-warning{color:#ffd08c}
+.print-preview-note{color:#cfb2ff}
+.print-output{margin-top:auto}
+.print-output small{font-size:.8em;line-height:1.4}
+@media(max-width:1020px){.printing-workspace{grid-template-columns:minmax(0,1fr) 315px}.print-bar small{display:none}}
