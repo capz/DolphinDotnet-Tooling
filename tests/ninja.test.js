@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {FrontSide,Raycaster,Vector3} from 'three'
+import {CustomBlending,FrontSide,NormalBlending,OneFactor,Raycaster,SrcAlphaFactor,Vector3} from 'three'
 import {ninjaAsset} from '../src/assets.js'
 import {separateCorners} from '../src/polygon.js'
 import {projectReader} from '../src/projectFormat.js'
@@ -45,6 +45,33 @@ test('GVM names take precedence over archive ordering',async()=>{
   const m=mesh(build(lib))
   assert.equal(m.material.map.name,'b')
   assert.deepEqual([...m.material.map.image.slice(0,4)],[80,160,230,255])
+})
+test('NJ and GJ light layers add to the backdrop and ordinary alpha keeps its own blend',async()=>{
+  for(const [blend,src] of [[0x21,SrcAlphaFactor],[0x09,OneFactor],[0x25,null]]){
+    const nj=njStrips(),v=new DataView(nj.buffer),p=8+224
+    // Prepend a blend command and enable alpha on the strip.
+    nj.copyWithin(p+2,p)
+    v.setUint16(p,blend<<8|1)
+    v.setUint16(p+2,0x0940)
+    const gc=gj()
+    gc[8+236]=4
+    new DataView(gc.buffer).setUint32(8+240,0x4000|blend<<8)
+    for(const input of [{'glow.nj':nj},{'glow.gj':gc}]){
+      const {material:m}=mesh(build(await library(input)))
+      assert.equal(m.transparent,true)
+      assert.equal(m.depthWrite,false)
+      assert.equal(m.depthTest,true)
+      assert.equal(m.blending,src?CustomBlending:NormalBlending)
+      if(src){
+        assert.ok(m.isMeshBasicMaterial)
+        assert.equal(m.blendSrc,src)
+        assert.equal(m.blendDst,OneFactor)
+      }
+    }
+  }
+  const solid=mesh(build(await library({'solid.gj':gj()}))).material
+  assert.equal(solid.transparent,false)
+  assert.equal(solid.depthWrite,true)
 })
 test('BML discovers inline PRS textures and linked motion, preserving winding and UVs',async()=>{
   const lib=await library({'sample.bml':archive()})
@@ -301,6 +328,8 @@ test('external GVMs bind to the owning object archive or extracted folder',async
     const lib=await library({[name]:bytes,'obj_demo.gvm':gx(6),'other.gvm':gx(0)})
     assert.equal(select(lib).texture,'1')
   }
+  const sizes=await library({'root/beam_4m/beam_6m.gj':gj(),'beam.gvm':gx(6),'beam_2.gvm':gx(0)})
+  assert.equal(select(sizes).texture,'1')
 })
 
 test('one loose GVR can supply a later named material slot',async()=>{

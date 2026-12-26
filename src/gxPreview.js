@@ -144,6 +144,7 @@ function gxMaterial(source,sampler,approvedTint,environmentRGB){
   }
   return new T.ShaderMaterial({defines,uniforms,vertexShader,fragmentShader,
     side:source.side,vertexColors:source.vertexColors,transparent:source.transparent,
+    blending:source.blending,blendSrc:source.blendSrc,blendDst:source.blendDst,
     depthWrite:source.depthWrite&&!source.transparent,visible:source.visible})
 }
 

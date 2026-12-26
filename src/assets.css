@@ -1,5 +1,7 @@
 .workspace.assets-workspace{grid-template-columns:minmax(0,1fr) clamp(304px,25.5%,440px)}
 .motion-work.static-preview{grid-template-rows:minmax(0,1fr)}
+.texture-sizes{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.texture-sizes span{position:absolute;top:0;left:0;transform-origin:top left;white-space:nowrap;line-height:16px;font-size:12px;font-weight:550;font-variant-numeric:tabular-nums;padding:2px 6px;border-radius:4px;background:#1d1d25da;color:var(--fg);box-shadow:0 1px 3px #0002}
 .asset-inspector{overflow:hidden;font-size:clamp(12.5px,min(1.16vw,1.66vh),18px)}
 .asset-scroll{flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:#60606f transparent}
 .asset-scroll .section{padding:1.22em 1.24em;gap:.84em}
