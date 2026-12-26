@@ -188,8 +188,20 @@ export function lookup(lib,id,kind){
   return item
 }
 const folder=s=>s.slice(0,s.lastIndexOf('/')+1)
+
+// Use the same ambiguity rules for choosing a bank and resolving its maps.
+export function namedTextures(textures){
+  const names=new Map()
+  for(const t of textures)if(t.name){
+    const key=stem(t.name)
+    names.set(key,names.has(key)?null:t)
+  }
+  return names
+}
+
 export function defaults(lib,model){
   const {name,group,member}=model,base=stem(name)
+  const required=model.names?.map(stem)
   // Object packs can keep their shared GVM next to the BML. Extracted
   // directories use the archive name, sometimes with a disambiguation suffix.
   const owner=member!=null?stem(group):basename(folder(group).slice(0,-1)).toLowerCase().split('__')[0]
@@ -198,15 +210,22 @@ export function defaults(lib,model){
     const match=stem(x.name)===base||stem(x.name)===base.replace(/[nd]$/,'')||
       (model.sections&&stem(x.name)===base.replace(/(?:_\d+)?nm?$/,''))
     const same=folder(x.group)===folder(group)
+    // A model can have its own GVM in a separate directory alongside an
+    // unrelated GVM named after the enclosing pack. Keep a usable local
+    // pair together since alternate packs can share most texture names.
+    if(required?.length&&x.textures){
+      const names=namedTextures(x.textures)
+      if(match&&same&&required.some(key=>names.get(key)))return 95
+      if(required.every(key=>names.get(key)))return match?94:same?93:92
+    }
     if(match)return same?90:65
     if(x.kind==='motion'&&(stem(x.name).startsWith(base+'_')||stem(x.name).endsWith('_'+base)))return same?80:60
-    if(model.names?.length&&x.textures){
-      const names=new Set(x.textures.map(t=>stem(t.name)))
-      if(model.names.every(s=>names.has(stem(s))))return same?75:55
-    }
     if(owner&&x.kind==='texture'&&x.member==null){
       if(stem(x.name)===owner)return 72
       if(stem(x.name)===owner.replace(/^bm_/,''))return 70
+      // Some object packs append the length of the first model (e.g. _4m)
+      // to the archive name but share one bank across all lengths.
+      if(!required?.length&&stem(x.name)===owner.replace(/_\d+m$/,''))return 64
     }
     if(x.bank&&explicitBank)return 30
     if(x.group===group)return 40

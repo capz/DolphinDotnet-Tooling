@@ -5,12 +5,36 @@ import {ofKind} from '../src/ninja/catalog.js'
 import {plan} from '../src/ninja/batch.js'
 import {buildScene} from '../src/ninja/scene.js'
 import {pixels} from '../src/ninja/textures.js'
-import {archive,gj,gx,njm,stage,weighted} from './ninjaFixtures.js'
+import {archive,gj,gx,njm,stage,weighted,wrapper} from './ninjaFixtures.js'
 
 const file=(name,bytes)=>new File([bytes],name,{lastModified:1})
 const build=(lib,config)=>({...buildScene(lib,config,pixels),ninja:{lib,config}})
 const start=files=>addSources(null,files,build)
 const select=(s,c)=>previewSelection(s,c,build)
+
+test('a complete named bank beats the extracted folder bank in either load order',async()=>{
+  const table=new Uint8Array(24),v=new DataView(table.buffer)
+  v.setUint32(0,8);v.setUint32(4,1);v.setUint32(8,20)
+  table[20]=65
+  const model=file('piece.gj',new Uint8Array([...wrapper('GJTL',table),...gj()]))
+  Object.defineProperty(model,'webkitRelativePath',{value:'BML/objects/piece.gj'})
+  function bank(name,letter){
+    const dir=new Uint8Array(34)
+    dir[1]=8;dir[3]=1;dir[6]=letter
+    return file(name+'.gvm',new Uint8Array([...wrapper('GVMH',dir),...gx()]))
+  }
+  const owner=bank('objects',66),exact=bank('piece',97),other=bank('other',97)
+  for(const [first,last] of [[owner,exact],[exact,owner]]){
+    const s=await addSources(await start([model,first]),[last,other],build)
+    assert.equal(s.lib.items[s.preview.ninja.config.texture].name,'piece.gvm')
+    assert.equal(s.preview.root.getObjectByProperty('isMesh',true).material.map?.name,'a')
+    assert.deepEqual(s.preview.issues,[])
+  }
+  const renamed=await start([model,owner,other])
+  assert.equal(renamed.preview.ninja.config.texture,'2')
+  const tied=await start([model,other,bank('copy',97)])
+  assert.equal(tied.preview.ninja.config.texture,'')
+})
 
 test('add sources in any order, retain recipes and distinct preview and editor scenes',async()=>{
   let s=await start([file('idle.njm',njm())])

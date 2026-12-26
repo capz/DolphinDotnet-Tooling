@@ -156,5 +156,24 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as work:
     assert glb[png:png+4] == b'\x89PNG'
     assert struct.unpack_from('>II',glb,png+16) == (512,4)
     print('Batch GLB retained the original texture resolution',flush=True)
+    page.keyboard.press('Escape')
+    # Two RGBA8 images, the first with an additional 4x4 level.
+    bank = b'GVMH' + struct.pack('<I',8) + struct.pack('>HHHH',0,2,0,1)
+    bank += b'GVRT' + struct.pack('<I',328) + struct.pack('>IHH',0x106,8,8) + bytes([255])*320
+    bank += b'GVRT' + struct.pack('<I',136) + struct.pack('>IHH',6,4,8) + bytes([255])*128
+    picker.set_input_files([file('tiles.gvm',bank),file('part.gj')])
+    expect(page.locator('.filename')).to_contain_text('part.gj')
+    labels = page.locator('.texture-sizes span')
+    button('tiles.gvm').click()
+    expect(labels).to_have_text(['8 × 8','4 × 8'])
+    expect(labels.first).to_be_visible()
+    dropdown('Image').select_option('0')
+    dropdown('Mip level').select_option('1')
+    expect(labels).to_have_text(['4 × 4'])
+    dropdown('Image').select_option('all')
+    expect(labels).to_have_text(['8 × 8','4 × 8'])
+    button('part.gj').click()
+    expect(labels).to_have_count(0)
+    print('Texture grid dimensions follow mip and model selection',flush=True)
     assert not errors, errors
     browser.close()

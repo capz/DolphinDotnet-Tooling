@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {check} from './binary.js'
-import {lookup,stem,defaults} from './catalog.js'
+import {lookup,stem,defaults,namedTextures} from './catalog.js'
 import {textureCanvas} from './textures.js'
 import {orientation,motion} from './motion.js'
 import {gj} from './geometry.js'
@@ -8,11 +8,7 @@ import {ninja} from './chunks.js'
 
 function materials(model,archive,session){
   const textures=archive?.textures||[],cache=new Map()
-  const byIndex=new Map(textures.map(t=>[t.index,t])),byName=new Map()
-  for(const t of textures)if(t.name){
-    const key=stem(t.name)
-    byName.set(key,byName.has(key)?null:t)
-  }
+  const byIndex=new Map(textures.map(t=>[t.index,t])),byName=namedTextures(textures)
   // A single loose archive member may be for a later named slot. Avoid
   // applying it to slot zero when the model actually names that file.
   if(archive?.loose&&model.names.length){
@@ -50,11 +46,19 @@ function materials(model,archive,session){
   return (state,vertexColors)=>{
     const map=resolve(state),[r,g,b,a]=state.diffuse||[1,1,1,1]
     const transparent=!!state.alpha||a<1
+    const material={name:map?.name||'Diffuse',map,vertexColors,color:new T.Color(r,g,b),
+      transparent,opacity:a,side:state.double?T.DoubleSide:T.FrontSide,depthWrite:!transparent}
+    // Both formats pack source and destination factors into two 3-bit
+    // fields. Light cards add to the existing color. Shading their black
+    // borders with a specular term would make the whole rectangle visible.
+    if(state.alpha&&(state.blend===0x21||state.blend===0x09)){
+      session.warn('Additive layers use standard alpha in GLB and SDK exports.')
+      return new T.MeshBasicMaterial({...material,blending:T.CustomBlending,
+        blendSrc:state.blend===0x21?T.SrcAlphaFactor:T.OneFactor,blendDst:T.OneFactor})
+    }
     if(transparent&&state.blend!=null&&state.blend!==0x25)session.warn('Custom blending uses standard alpha.')
     if(state.unlit)session.warn('Unlit surfaces use the editor diffuse shader.')
-    return new T.MeshStandardMaterial({name:map?.name||'Diffuse',map,vertexColors,
-      color:new T.Color(r,g,b),roughness:1,metalness:0,transparent,opacity:a,
-      side:state.double?T.DoubleSide:T.FrontSide,depthWrite:!transparent})
+    return new T.MeshStandardMaterial({...material,roughness:1,metalness:0})
   }
 }
 

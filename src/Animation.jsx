@@ -2,6 +2,7 @@ import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {Bone,CaretDown,CaretRight,CaretLeft,Pause,Play,Repeat,SkipBack} from '@phosphor-icons/react'
 import {Dropdown,Switch} from './Editor'
 import {Viewport} from './Viewport'
+import {textureLabels} from './textureLabels.js'
 import {adjustment,movablePivot,replaceEdit} from './rig.js'
 import {rigView,visibleBones} from './rigView.js'
 import './animation.css'
@@ -109,10 +110,11 @@ export function Animation({asset,index,choose,rev,views,record,inspect=false}){
     asset.playback={clip,time,speed,loop,shown,bone:selected||bone,pivot,rotate,local}
   },[asset,clip,time,speed,loop,shown,selected,bone,pivot,rotate,local])
   useEffect(()=>{
+    if(inspect&&asset.ninja?.config.model==='')return textureLabels(views.rig)
     const controls=rigView(views.rig,asset,bones,state)
     controller.current=controls
     return ()=>{controls.dispose();controller.current=null}
-  },[asset,bones,rev,views])
+  },[asset,bones,rev,views,inspect])
   useEffect(()=>{controller.current?.seek(time)},[clip,time,shown,selected,rotate,playing,locked,scope])
   useEffect(()=>{
     if(!playing)return
