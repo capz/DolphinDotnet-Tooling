@@ -5,6 +5,7 @@ import {appliedOptimization,destination,optimizerSession,remember} from './atlas
 import {njProjectFlip,reverseWinding} from './ninja/geometry.js'
 import {copyCorners} from './polygon.js'
 import {bonesOf,validateRig} from './rig.js'
+import {checkGxLevels} from './gxLevels.js'
 import {checkFit} from './eyeProfile.js'
 import {invalid,projectReader,projectWriter,restoreRegions,storeRegions} from './projectFormat.js'
 
@@ -72,8 +73,9 @@ export async function saveProject(asset,draft,workspace){
   const eyes=asset.eyes?checkFit(asset.eyes,bonesOf(asset.root).map(b=>b.name)):undefined
   const tints=asset.tints?.length?checkTints(asset.tints):undefined
   const ninja=current.ninja?.config
-  const version=ninja||workspace.tab===7?5:tints||workspace.tab===6?4:eyes||workspace.tab===5?3:rig||workspace.tab===4?2:1
-  return writer.finish({ninja,inputs:inputs||[],demo:current.demo,stages,pending,workspace,rig,playback,eyes,tints,tintSlot:tints?asset.tintSlot:undefined},version)
+  const gx=asset.gx&&checkGxLevels(asset,asset.gx)
+  const version=gx?6:ninja||workspace.tab===7?5:tints||workspace.tab===6?4:eyes||workspace.tab===5?3:rig||workspace.tab===4?2:1
+  return writer.finish({ninja,inputs:inputs||[],demo:current.demo,stages,pending,workspace,rig,gx,playback,eyes,tints,tintSlot:tints?asset.tintSlot:undefined},version)
 }
 
 // Recover duplicated corners from the original triangle order. No position,
@@ -178,6 +180,7 @@ export async function openProject(file){
   asset.tintSlot=asset.tints.some(t=>t.slot===reader.document.tintSlot)?reader.document.tintSlot:0
   if(reader.document.eyes)asset.eyes=checkFit(reader.document.eyes,bonesOf(asset.root).map(b=>b.name))
   asset.rig=validateRig(asset,reader.document.rig)
+  if(reader.document.gx!==undefined)asset.gx=checkGxLevels(asset,reader.document.gx)
   const playback=reader.document.playback
   if(playback){
     const {clip,time,speed,bone,shown,loop,local,pivot,rotate}=playback

@@ -10,7 +10,8 @@ internal sealed record ExportResult(string? folder,List<string> saved,Dictionary
 // Each level is independent. A folder becomes visible under its final name
 // only after every level has been attempted and its outcome recorded.
 internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int mips,bool approximate,
-    Dictionary<string,string>? preparationErrors=null,Dictionary<string,double>? skinLoss=null)
+    Dictionary<string,string>? preparationErrors=null,Dictionary<string,double>? skinLoss=null,
+    Dictionary<string,int>? rigidJoints=null,bool cmpr=false)
 {
     internal ExportResult Compile(string destination)
     {
@@ -19,7 +20,7 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
             throw new InvalidDataException("Select between one and 128 distinct variants.");
         var saved=new List<string>();
         var report=new List<string>{
-            $"TexelDolphin / DolphinDotNet    max {limit} px    mips {mips} (0 = full chain)    diffuse approximation {approximate}",
+            $"TexelDolphin / DolphinDotNet    max {limit} px    mips {mips} (0 = full chain)    diffuse approximation {approximate}    CMPR {cmpr}",
             "Memory estimate excludes model metadata, instance and skin buffers. The default model budget is 8 MiB.",
             "Each file is a separate model or texture package."
         };
@@ -35,7 +36,7 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
                     if(!Regex.IsMatch(name,@"\A[A-Za-z0-9_-]+\.(dndmodel|dndtex)\z"))
                         throw new InvalidDataException("Invalid output name.");
                     var (package,budget,log)=name.EndsWith(".dndtex",StringComparison.Ordinal)
-                        ?CompileTexture(model):CompileLevel(model);
+                        ?CompileTexture(model):CompileLevel(model,rigidJoints?.GetValueOrDefault(name)??0);
                     WriteComplete(stage,name,package);
                     saved.Add(name);
                     warning |= budget>=8*1024*1024;
@@ -123,7 +124,7 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
         finally{temp.Delete(true);}
     }
 
-    (byte[] package,long budget,string log) CompileLevel(byte[] model)
+    (byte[] package,long budget,string log) CompileLevel(byte[] model,int joints)
     {
         var eyes=CheckEmbedded(model,out bool needsGx,out byte[]? tints);
         // Keep compiler output isolated even when a previous process failed.
@@ -137,13 +138,16 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,
                 ArgumentList={"model",input,output,"--texture-limit",limit.ToString(),"--mip-levels",mips.ToString()}
             };
+            if(cmpr) info.ArgumentList.Add("--cmpr");
             if(approximate) info.ArgumentList.Add("--allow-material-approximation");
             else if(needsGx) info.ArgumentList.Add("--compile-gx-materials");
             string log=RunCompiler(info);
-            if(needsGx&&!approximate)log="Native GX materials (DNMD v2)\n"+log;
+            if(needsGx&&!approximate)log="Native GX materials (DNDM v3)\n"+log;
             byte[] package=File.ReadAllBytes(output);
             int Word(int i)=>BinaryPrimitives.ReadInt32BigEndian(package.AsSpan(i,4));
-            if(Word(0)!=0x444e444d||Word(8)!=package.Length||Word(12)!=6)throw new InvalidDataException("Invalid DolphinDotNet model header.");
+            if(package.Length<160||Word(0)!=0x444e444d||Word(4)!=3||Word(8)!=package.Length||Word(12)!=6)
+                throw new InvalidDataException("Expected a DolphinDotNet DNDM v3 package.");
+            if(joints!=0)log=CheckRigid(package,joints)+"\n"+log;
             int section=Word(68),n=Word(section),pos=section+4;
             long budget=package.Length;
             for(int i=0;i<n;i++){
@@ -176,6 +180,66 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
         finally{temp.Delete(true);}
     }
 
+    // Validate the actual compiler output. Tiled UVs, for example, can force
+    // float vertices even when every glTF vertex has a single influence.
+    static string CheckRigid(byte[] package,int joints)
+    {
+        int Word(int i)=>BinaryPrimitives.ReadInt32BigEndian(package.AsSpan(i,4));
+        int skin=Word(84),geometry=Word(36),end=checked(geometry+Word(40));
+        if(joints is not (1 or 5 or 10)||Word(skin)!=1||Word(skin+4)!=joints)
+            throw new InvalidDataException("Expected one shared GX skeleton with the requested joint count.");
+        float Scalar(int offset)=>BitConverter.Int32BitsToSingle(Word(offset));
+        int meshes=Word(geometry),at=geometry+4,vertices=0;
+        int single=0,grouped=0,maxCopies=10/joints,wide=0;
+        if(meshes<=0)throw new InvalidDataException("Empty rigid model.");
+        for(int i=0;i<meshes;i++)
+        {
+            int material=checked(Word(52)+4+40*Word(at+8)),mode=Word(material+20);
+            int count=Word(at+12),indices=Word(at+16),stride=Word(at+44);
+            bool packed=stride==32,lit=(mode&2)==0,uniform=true;
+            if(Word(at+4)!=0||stride is not (32 or 80))
+                throw new InvalidDataException("Each primitive must use the shared GX skin.");
+            if(count<=0||count>65536||indices<=0||indices%3!=0||indices>65535)
+                throw new InvalidDataException("Split this primitive into smaller meshes for the GX display list.");
+            at=checked(geometry+((at-geometry+48+31)&~31));
+            int first=at;
+            for(int j=0;j<count;j++,at+=stride)
+            {
+                if(packed ? package[at+24]>=joints||Word(at+28)!=unchecked((int)0xff000000)
+                          : (uint)Word(at+48)>=joints||Scalar(at+64)!=1||Scalar(at+68)!=0||Scalar(at+72)!=0||Scalar(at+76)!=0)
+                    throw new InvalidDataException("Each GX vertex must have exactly one full-weight bone in its first slot.");
+                if(lit)
+                {
+                    float squared=0;
+                    for(int axis=0;axis<3;axis++)
+                    {
+                        float n=packed?(sbyte)package[at+12+axis]/127f:Scalar(at+12+4*axis);
+                        squared+=n*n;
+                    }
+                    if(squared!=0&&Math.Abs(squared-1)>(packed?.0137f:.0001f))
+                        throw new InvalidDataException("Normalize the vertex normals before exporting a lit GX rig.");
+                }
+                if(packed)uniform&=Word(at+20)==Word(first+20);
+                else for(int c=32;c<48;c+=4)
+                    uniform&=Scalar(at+c)==Scalar(first+c)&&Scalar(at+c) is >=0 and <=1;
+            }
+            if(!uniform&&(!packed||Enumerable.Range(0,4).Any(c=>Scalar(material+4*c)!=1)))
+                throw new InvalidDataException("Varying vertex colors require packed vertices with a white material color.");
+            if(!packed)wide+=count;
+            bool textured=Word(material+16)>=0||Word(material+36)!=0;
+            int bytesPerIndex=3+(lit?2:0)+(uniform?0:2)+(textured?2:0);
+            single+=(3+bytesPerIndex*indices+31)&~31;
+            if(maxCopies>1&&(mode&4)==0&&indices<=65535/maxCopies)
+                grouped+=(3+bytesPerIndex*indices*maxCopies+31)&~31;
+            at=checked(at+indices*2);
+            vertices+=count;
+        }
+        if(at!=end)throw new InvalidDataException("Invalid GX geometry section length.");
+        return $"GX rigid skin, {joints} bones, {vertices} vertices. Full weight on one joint per vertex. " +
+            $"Display lists excluding headers: {single} bytes single, {grouped} bytes extra for groups. " +
+            $"{wide} vertices use the 80-byte layout.";
+    }
+
     static void ValidateTints(byte[] bytes)
     {
         static void Invalid()=>throw new InvalidDataException("Invalid approved tint record.");
@@ -202,8 +266,7 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
         if(data.Length<24 || !data.AsSpan(0,4).SequenceEqual("glTF"u8))throw new InvalidDataException("Expected GLB.");
         int length=BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(12,4));
         using var doc=JsonDocument.Parse(data.AsMemory(20,length));
-        // Inspect the actual exported level. Only secondary maps and emission
-        // need the newer material records. Keep ordinary diffuse files on v1.
+        // Inspect the exported level to choose the GX material compiler.
         needsGx=doc.RootElement.TryGetProperty("materials",out var materials)&&materials.EnumerateArray().Any(m=>
             m.TryGetProperty("emissiveTexture",out _)||m.TryGetProperty("occlusionTexture",out _)||
             m.TryGetProperty("emissiveFactor",out var color)&&color.EnumerateArray().Any(c=>c.GetSingle()>0));

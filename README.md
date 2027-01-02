@@ -85,6 +85,15 @@ For Wolf, this writes `assets/models/villagers/eyes/wolf.eyes`. Include that fil
 
 The preset IDs, face patches, joint fits, polygon shapes and colors come from [AnimalTown’s eye study](https://github.com/capz/AnimalTown/commit/a8662d031e8f2c55a336e808c07c7756c125ed68). Regenerate the tables with `python3 tools/eye_catalog.py ../AnimalTown` from TexelDolphin. The project stores the editable profile. GLB stores the 96-byte ATEY v1 record in `asset.extras.animalTownEyes` as base64. The packaged compiler places it after the aligned model sections. Models without eye edits keep their existing format.
 
+### Prepare rigid villagers for GX
+
+The [GX rig guide](docs/gx-rig.md) covers the conversion tool, editing the
+bone mapping, correcting individual faces and inspecting color-coded GLBs
+on the Animation timeline. Export 10, 5 and 1 joint models for Hypercube
+with one full-weight influence per vertex. A version 6 project retains
+the original skin and editable conversion settings. Ordinary GLB saves
+and LOD exports keep their existing skinning workflow.
+
 ### Preview animations and adjust bones
 
 1. Open a rigged GLB or FBX and select **Animation**. Pick a level in the viewport and a clip below it. Press **Play**, drag the timeline, or step by 1/30 second with the arrow buttons. Use **Loop** and the speed menu to inspect a problem in slow motion. Choose **Rest pose** to stop sampling the clip.
@@ -107,7 +116,7 @@ The original weight sets stay available in GLB copies and projects. For each con
 
 In **LOD Compare → LODs to export**, check the filenames you want. **All** selects every level, **None** clears the list and **Current** selects only the level in the right viewport. Changing the preview or switching between DolphinDotNet and glTF keeps your choices. Opening a model or applying a new optimization selects all levels again.
 
-Leave **Approximate PBR** off to use native GX materials. Compatible Emission and Occlusion maps use [DolphinDotNet's DNMD v2 format](https://github.com/capz/DolphinDotNet/blob/9dcc4b6d111b109860be294820d0b14b21b8eced/docs/phase2-materials.md), which requires a v2-capable runtime. Simple diffuse models keep the original format. Maps on one material must use matching UVs and transforms. If a level requires normal mapping or metallic/roughness effects, bake those effects or retry that level with **Approximate PBR** on to accept diffuse shading.
+Leave **Approximate PBR** off to use native GX materials. The packaged compiler writes DNDM v3 for both simple diffuse materials and compatible Emission and Occlusion maps. Use a v3-capable DolphinDotNet runtime. Maps on one material must use matching UVs and transforms. If a level requires normal mapping or metallic/roughness effects, bake those effects or retry that level with **Approximate PBR** on to accept diffuse shading.
 
 ### Find your exported models
 
