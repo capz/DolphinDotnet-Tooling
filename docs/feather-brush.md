@@ -61,7 +61,7 @@ For the optional FBX pass, build the same three-LOD fixture with Blender and pas
 out="$(mktemp -d)"
 PYTHONPATH=tests python3 -c 'from panel import painted_panel; import sys; sys.stdout.buffer.write(painted_panel(3)[0])' > "$out/Brush_LODs.glb"
 blender -b --factory-startup --python tests/fixture.py -- "$out/Brush_LODs.glb" "$out/Brush_LODs.fbx"
-python3 tests/feather.py "$out" release/TexelDolphin/web "$out/Brush_LODs.fbx"
+python3 tests/feather.py "$out" release/TexelGX/web "$out/Brush_LODs.fbx"
 ```
 
 The output directory contains the captures and `feather-export.json`. The [compiler bridge and native host](../README.md#build-and-verification) can use this job to verify that DolphinDotNet loads each exported LOD.

@@ -4,7 +4,7 @@ import json,struct,sys
 from playwright.sync_api import sync_playwright,expect
 from panel import seam_panel,read_glb
 
-web=Path(__file__).resolve().parents[1]/'release/TexelDolphin/web'
+web=Path(__file__).resolve().parents[1]/'release/TexelGX/web'
 shots=Path(sys.argv[1]) if len(sys.argv)>1 else None
 if len(sys.argv)>2:web=Path(sys.argv[2]).resolve()
 if shots:shots.mkdir(parents=True,exist_ok=True)

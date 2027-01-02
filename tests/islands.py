@@ -7,7 +7,7 @@ import sys
 from playwright.sync_api import sync_playwright, expect
 
 root = Path(__file__).resolve().parents[1]
-web = root / 'release/TexelDolphin/web'
+web = root / 'release/TexelGX/web'
 if len(sys.argv)>2:
     web = Path(sys.argv[2]).resolve()
 captures = Path(sys.argv[1]) if len(sys.argv)>1 else None

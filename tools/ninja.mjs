@@ -1,4 +1,4 @@
-// Batch conversions share TexelDolphin's importer, skin reduction, project
+// Batch conversions share Texel GX's importer, skin reduction, project
 // writer and GLB export. No WebView or installed editor is required.
 import {parseArgs} from 'node:util'
 import {execFileSync} from 'node:child_process'
@@ -61,7 +61,7 @@ async function run(){
   check(!v.all||!v.recipe,'Choose --all or --recipe.')
   check(!format.startsWith('dnd')||v.compiler,'Supply --compiler PATH to DolphinDotNet.Assets.')
   check(['32','64','128','256','512','1024'].includes(limit)&&/^[0-9]$/.test(mips),'Invalid texture settings.')
-  const work=await mkdtemp(join(tmpdir(),'texeldolphin-'))
+  const work=await mkdtemp(join(tmpdir(),'texelgx-'))
   async function publish(name,data){
     const target=join(v.out,name)
     if(!format.startsWith('dnd'))return writeFile(target,data,{flag:'wx'})

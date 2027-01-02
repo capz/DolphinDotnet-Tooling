@@ -7,7 +7,7 @@ from panel import seam_panel
 
 out=Path(sys.argv[1]).resolve()
 bridge=Path(sys.argv[2]).resolve()
-web=Path(sys.argv[3]).resolve() if len(sys.argv)>3 else Path(__file__).resolve().parents[1]/'release/TexelDolphin/web'
+web=Path(sys.argv[3]).resolve() if len(sys.argv)>3 else Path(__file__).resolve().parents[1]/'release/TexelGX/web'
 out.mkdir(parents=True,exist_ok=True)
 results=[]
 opened=[]
@@ -116,14 +116,16 @@ with sync_playwright() as pw:
         expect(page.locator('#export-title')).to_contain_text(f'{saved} of {count}')
         result=results[-1]
         assert len(result['saved'])==saved and len(result['failed'])==count-saved
-        assert not list(out.glob('.texeldolphin-*'))
+        assert not list(out.glob('.texelgx-*'))
         if not saved:
             assert not result['folder']
             expect(btn('Open output folder')).to_have_count(0)
             return
         path=Path(result['folder'])
+        assert path.name.startswith('TexelGX-')
         assert set(f.name for f in path.iterdir())==set(result['saved'])|{'Export.txt'}
         log=(path/'Export.txt').read_text()
+        assert 'Texel GX / DolphinDotNet' in log
         assert all('Saved   '+name in log for name in result['saved'])
         for name,error in result['failed'].items():
             assert 'Failed   '+name in log and error in log
@@ -159,9 +161,9 @@ with sync_playwright() as pw:
     btn('Close').click()
     page.set_viewport_size({'width':1487,'height':1058})
     btn('Current').click()
-    before=set(out.glob('TexelDolphin-*'))
+    before=set(out.glob('TexelGX-*'))
     export(1,0)
-    assert before==set(out.glob('TexelDolphin-*'))
+    assert before==set(out.glob('TexelGX-*'))
     shot('failed')
     page.keyboard.press('Escape')
     expect(page.get_by_role('dialog')).to_have_count(0)

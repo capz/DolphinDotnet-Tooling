@@ -1,20 +1,20 @@
 # Author a rigid villager for Hypercube
 
-Start with a skinned character. For FBX, import it into TexelDolphin and
+Start with a skinned character. For FBX, import it into Texel GX and
 save a GLB first. Use **Animation** to check the pivot positions, clip
 names, scale and motion. Save a project to retain corrections, atlas edits,
 eye settings and approved tints. Use a fresh output folder for each run.
 
 ## Export and inspect
 
-In the TexelDolphin checkout, install Node 24 and run
+In the Texel GX checkout, install Node 24 and run
 
 ```sh
 npm ci
 node tools/gx-rig.mjs Fox.glb --out first --colors --project
 ```
 
-Open `first/Fox_GX10.glb` in TexelDolphin. Scrub several clips, then open
+Open `first/Fox_GX10.glb` in Texel GX. Scrub several clips, then open
 `Fox_GX10_owners.glb` and check the same poses. Each joint has its own
 vertex color. The adjacent JSON lists the slot names, colors and the slot
 index of every vertex by mesh. Only the inspection copy drops textures,

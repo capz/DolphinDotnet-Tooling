@@ -76,7 +76,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
+          # Historical SHAs build the old name and run their own smoke test.
           path: |
+            release/files/TexelGX-${{ env.VERSION }}-win-x64.exe
             release/files/TexelDolphin-${{ env.VERSION }}-win-x64.exe
             release/files/Echo-${{ env.VERSION }}-win-x64.exe
             release/files/SHA256SUMS.txt

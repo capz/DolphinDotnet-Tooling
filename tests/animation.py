@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright,expect
 out=Path(sys.argv[1]).resolve()
 out.mkdir(parents=True,exist_ok=True)
 source=Path(sys.argv[2]).resolve()
-web=Path(__file__).resolve().parents[1]/'release/TexelDolphin/web'
+web=Path(__file__).resolve().parents[1]/'release/TexelGX/web'
 
 def glb(data):
     end=20+struct.unpack_from('<I',data,12)[0]

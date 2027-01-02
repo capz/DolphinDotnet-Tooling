@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from tools.release_version import choose, merged_pr_for_push, reserve
 
-REPO = 'capz/TexelDolphin'
+REPO = 'capz/DolphinDotnet-Tooling'
 
 
 def merged(title, *labels):
@@ -24,7 +24,7 @@ class VersionTests(unittest.TestCase):
         pr = dict(merged('Add camera'), number=17, merged_at='2026-01-01')
         api.side_effect = [[], [dict(pr, merged_at=None), pr], pr]
         self.assertEqual(merged_pr_for_push(REPO, 'a' * 40), pr)
-        api.assert_called_with('repos/capz/TexelDolphin/pulls/17')
+        api.assert_called_with('repos/capz/DolphinDotnet-Tooling/pulls/17')
         sleep.assert_called_once()
 
     @patch('tools.release_version.time.sleep')
@@ -36,7 +36,7 @@ class VersionTests(unittest.TestCase):
         self.assertIsNone(merged_pr_for_push(REPO, 'a' * 40))
 
     def test_feature_releases_reset_fixes(self):
-        self.assertEqual(choose([], merged('Add TexelDolphin for Windows')), ('0.2.0', False))
+        self.assertEqual(choose([], merged('Add Texel GX for Windows')), ('0.2.0', False))
         for title in ['feat(uv): rotate', 'Support another file format', 'refactor!: change API']:
             self.assertEqual(choose([tag('0.4.12')], merged(title)), ('0.5.0', False))
 

@@ -20,12 +20,12 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
             throw new InvalidDataException("Select between one and 128 distinct variants.");
         var saved=new List<string>();
         var report=new List<string>{
-            $"TexelDolphin / DolphinDotNet    max {limit} px    mips {mips} (0 = full chain)    diffuse approximation {approximate}    CMPR {cmpr}",
+            $"Texel GX / DolphinDotNet    max {limit} px    mips {mips} (0 = full chain)    diffuse approximation {approximate}    CMPR {cmpr}",
             "Memory estimate excludes model metadata, instance and skin buffers. The default model budget is 8 MiB.",
             "Each file is a separate model or texture package."
         };
         bool warning=false;
-        string stage=Path.Combine(destination,".texeldolphin-"+Guid.NewGuid().ToString("N"));
+        string stage=Path.Combine(destination,".texelgx-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
         try
         {
@@ -54,7 +54,7 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
             string? reportError=null;
             try{WriteComplete(stage,"Export.txt",Encoding.UTF8.GetBytes(string.Join(Environment.NewLine,report)+Environment.NewLine));}
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){reportError=ex.Message;}
-            var folder=Path.Combine(destination,"TexelDolphin-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..4]);
+            var folder=Path.Combine(destination,"TexelGX-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..4]);
             Directory.Move(stage,folder);
             return new(folder,saved,failed,warning,reportError);
         }
@@ -103,7 +103,7 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
             BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(16)) is <1 or >1024||
             BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(20)) is <1 or >1024)
             throw new InvalidDataException("Expected a GX-sized PNG.");
-        var temp=Directory.CreateTempSubdirectory("texeldolphin-");
+        var temp=Directory.CreateTempSubdirectory("texelgx-");
         try
         {
             string input=Path.Combine(temp.FullName,"input.png"),output=Path.Combine(temp.FullName,"output.dndtex");
@@ -128,7 +128,7 @@ internal sealed record ExportJob(Dictionary<string,byte[]> files,int limit,int m
     {
         var eyes=CheckEmbedded(model,out bool needsGx,out byte[]? tints);
         // Keep compiler output isolated even when a previous process failed.
-        var temp=Directory.CreateTempSubdirectory("texeldolphin-");
+        var temp=Directory.CreateTempSubdirectory("texelgx-");
         try
         {
             string input=Path.Combine(temp.FullName,"input.glb"),output=Path.Combine(temp.FullName,"output.dndmodel");

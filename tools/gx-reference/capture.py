@@ -1,4 +1,4 @@
-"""Capture TexelDolphin's actual WebGL viewport at the reference size."""
+"""Capture Texel GX's actual WebGL viewport at the reference size."""
 import argparse
 import base64
 import shutil

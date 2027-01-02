@@ -229,7 +229,7 @@ export const openExportFolder=()=>desktopRequest('openExportFolder')
 
 export async function exportFiles(asset,ids,format,options){
   const names=outputNames(asset,ids,format),game=format==='dndmodel'
-  if(game&&!bridge)throw Error('Open TexelDolphin.exe on Windows to compile .dndmodel files. The browser preview can export embedded GLBs.')
+  if(game&&!bridge)throw Error('Open TexelGX.exe on Windows to compile .dndmodel files. The browser preview can export embedded GLBs.')
   const levels=names.map((name,i)=>({name,label:asset.variants[ids[i]].label}))
   return exportModels(levels,i=>({asset,idx:ids[i]}),format,options,asset.stem+'_LODs.zip')
 }
