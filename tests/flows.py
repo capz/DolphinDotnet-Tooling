@@ -18,7 +18,7 @@ with sync_playwright() as pw:
  p.on('dialog',lambda d:d.accept())
  # Record the exact Windows bridge payload for a separate .NET host test.
  p.add_init_script('''window.chrome.webview=Object.assign(new EventTarget(),{postMessage(data){window.exportJob=data;this.dispatchEvent(new MessageEvent('message',{data:{message:"Captured"}}))}})''')
- web=Path(__file__).parent.parent/'release'/'TexelDolphin'/'web'
+ web=Path(__file__).parent.parent/'release'/'TexelGX'/'web'
  def serve(route):
   rel=route.request.url.removeprefix('https://texeldolphin.local/')
   path=(web/rel).resolve()
@@ -39,8 +39,8 @@ with sync_playwright() as pw:
   p.wait_for_function('window.exportJob != null')
   (out/(name+'.json')).write_text(p.evaluate('JSON.stringify(window.exportJob)'))
  p.locator('.filmstrip img').first.wait_for()
- assert p.title()=='TexelDolphin · Model editor'
- assert p.locator('header .brand').inner_text()=='TexelDolphin'
+ assert p.title()=='Texel GX · Model editor'
+ assert p.locator('header .brand').inner_text()=='Texel GX'
  assert p.locator('.filmstrip img').count()==3
  print('Preview loaded',flush=True)
  doc=save('radio.glb')
@@ -120,10 +120,12 @@ with sync_playwright() as pw:
  p=b.new_page(viewport={'width':1366,'height':820})
  p.on('console', lambda m: errors.append(m.text[:300]) if m.type=='error' else None)
  p.on('pageerror',lambda e: errors.append(e.stack))
- p.set_content((web.parents[1]/'TexelDolphin-Preview.html').read_text(),wait_until='networkidle')
+ p.set_content((web.parents[1]/'TexelGX-Preview.html').read_text(),wait_until='networkidle')
  p.locator('.filmstrip img').first.wait_for()
- assert p.locator('header .brand').inner_text()=='TexelDolphin'
- assert 'TexelDolphin.exe' in p.locator('.export').inner_text()
+ assert p.title()=='Texel GX · Model editor'
+ assert p.locator('header .brand').inner_text()=='Texel GX'
+ assert 'data:image/webp' in p.locator('.dolphin-wordmark').evaluate('el=>getComputedStyle(el).maskImage')
+ assert 'TexelGX.exe' in p.locator('.export').inner_text()
  assert p.locator('.export select').nth(1).input_value()=='glb'
  with p.expect_download() as ev:
   p.locator('.export-action button').click()

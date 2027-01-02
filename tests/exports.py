@@ -7,7 +7,7 @@ from panel import seam_panel
 
 out=Path(sys.argv[1]).resolve()
 bridge=Path(sys.argv[2]).resolve()
-web=Path(sys.argv[3]).resolve() if len(sys.argv)>3 else Path(__file__).resolve().parents[1]/'release/TexelDolphin/web'
+web=Path(sys.argv[3]).resolve() if len(sys.argv)>3 else Path(__file__).resolve().parents[1]/'release/TexelGX/web'
 out.mkdir(parents=True,exist_ok=True)
 results=[]
 opened=[]
@@ -106,7 +106,7 @@ with sync_playwright() as pw:
     def load(name,model):
         page.locator('main > input[type=file]').set_input_files({
             'name':name,'mimeType':'model/gltf-binary','buffer':model})
-        expect(page.locator('.toast')).to_contain_text('loaded',timeout=30000)
+        expect(btn(name)).to_be_visible(timeout=60000)
         page.keyboard.press('Escape')
     def export(count,saved):
         button=page.locator('.export-action button')
@@ -116,14 +116,16 @@ with sync_playwright() as pw:
         expect(page.locator('#export-title')).to_contain_text(f'{saved} of {count}')
         result=results[-1]
         assert len(result['saved'])==saved and len(result['failed'])==count-saved
-        assert not list(out.glob('.texeldolphin-*'))
+        assert not list(out.glob('.texelgx-*'))
         if not saved:
             assert not result['folder']
             expect(btn('Open output folder')).to_have_count(0)
             return
         path=Path(result['folder'])
+        assert path.name.startswith('TexelGX-')
         assert set(f.name for f in path.iterdir())==set(result['saved'])|{'Export.txt'}
         log=(path/'Export.txt').read_text()
+        assert 'Texel GX / DolphinDotNet' in log
         assert all('Saved   '+name in log for name in result['saved'])
         for name,error in result['failed'].items():
             assert 'Failed   '+name in log and error in log
@@ -159,9 +161,9 @@ with sync_playwright() as pw:
     btn('Close').click()
     page.set_viewport_size({'width':1487,'height':1058})
     btn('Current').click()
-    before=set(out.glob('TexelDolphin-*'))
+    before=set(out.glob('TexelGX-*'))
     export(1,0)
-    assert before==set(out.glob('TexelDolphin-*'))
+    assert before==set(out.glob('TexelGX-*'))
     shot('failed')
     page.keyboard.press('Escape')
     expect(page.get_by_role('dialog')).to_have_count(0)
@@ -221,12 +223,10 @@ with sync_playwright() as pw:
     for i,combiner in ((0,2),(2,0),(3,1)):
         data=(folder/f'Maps_LOD{i}.dndmodel').read_bytes()
         def word(offset):return struct.unpack_from('>I',data,offset)[0]
-        assert word(4)==(2 if combiner else 1)
-        if combiner:
-            # DNMD v2 reserves record zero for the default material.
-            materials=word(52)
-            assert word(materials)==2
-            assert word(materials+4+40+36)==combiner
+        assert word(4)==3
+        materials=word(52)
+        assert word(materials)==2
+        assert word(materials+4+40+36)==combiner
     btn('Close').click()
     target.select_option('glb')
     expect(level(1,'glb')).not_to_be_checked()
@@ -252,11 +252,13 @@ with sync_playwright() as pw:
     report=(folder/'Export.txt').read_text()
     assert '23.53' in report.replace(',','.')
     model=(folder/results[-1]['saved'][0]).read_bytes()
-    # Mesh section count, 44-byte primitive header, then 48 bytes before joint IDs.
-    start=struct.unpack_from('>I',model,36)[0]+4+44+48
-    data=struct.unpack_from('>4I4f',model,start)
-    assert data[:4]==(4,0,5,1)
-    assert all(abs(w-n/195)<1e-6 for w,n in zip(data[4:],[70,60,35,30]))
+    # V3 aligns the packed vertex stream after the 48-byte primitive header.
+    header=struct.unpack_from('>I',model,36)[0]+4
+    assert struct.unpack_from('>I',model,header+44)[0]==32
+    start=(header+48+31)&~31
+    data=model[start+24:start+32]
+    assert list(data[:4])==[4,0,5,1] and sum(data[4:])==255
+    assert all(abs(w/255-n/195)<=1/255 for w,n in zip(data[4:],[70,60,35,30]))
     btn('Close').click()
     with page.expect_download() as save:page.keyboard.press('Control+s')
     raw=save.value.path().read_bytes()

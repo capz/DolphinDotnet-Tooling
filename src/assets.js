@@ -12,6 +12,7 @@ import {makeDemo} from './demo.js'
 import {preserveSkinWeights,previewSkin,exportSkin} from './skinWeights.js'
 import {exportBatch} from './exportBatch.js'
 import {applyRig,bonesOf,nameTargets} from './rig.js'
+import {rigidSkinExtension} from './rigidRig.js'
 import {decodeTints,tintExtension} from './tints.js'
 import {decodeFit,eyeExtension} from './eyeProfile.js'
 
@@ -192,6 +193,7 @@ export async function exportGlb(asset,idx=null,game=false,limit=Infinity,approxi
     if(o.geometry.attributes.position.count>65535)throw Error(o.name+' exceeds 65,535 vertices. Split this primitive first.')
   })
   const exporter=new GLTFExporter()
+  if(asset.rigidStats)exporter.register(rigidSkinExtension)
   if(asset.tints?.length)exporter.register(tintExtension(asset.tints))
   if(asset.eyes)exporter.register(eyeExtension(asset.eyes))
   const result=await exporter.parseAsync(scene,{binary:true,trs:true,animations,onlyVisible:true,maxTextureSize:limit})
@@ -227,7 +229,7 @@ export const openExportFolder=()=>desktopRequest('openExportFolder')
 
 export async function exportFiles(asset,ids,format,options){
   const names=outputNames(asset,ids,format),game=format==='dndmodel'
-  if(game&&!bridge)throw Error('Open TexelDolphin.exe on Windows to compile .dndmodel files. The browser preview can export embedded GLBs.')
+  if(game&&!bridge)throw Error('Open TexelGX.exe on Windows to compile .dndmodel files. The browser preview can export embedded GLBs.')
   const levels=names.map((name,i)=>({name,label:asset.variants[ids[i]].label}))
   return exportModels(levels,i=>({asset,idx:ids[i]}),format,options,asset.stem+'_LODs.zip')
 }
@@ -239,7 +241,7 @@ export async function exportModels(levels,source,format,options,zipName){
   if(!levels.length||((batch||format==='dndmodel')&&levels.length>128))throw Error('Select between 1 and 128 models.')
   const names=levels.map(l=>l.name),game=format==='dndmodel'
   if(game&&!bridge)throw Error('Use the Windows editor to compile SDK packages.')
-  const skinLoss={}
+  const skinLoss={},rigidJoints={}
   let bytes=0
   return exportBatch(levels,async i=>{
     const {asset,idx=null}=source(i)
@@ -247,10 +249,11 @@ export async function exportModels(levels,source,format,options,zipName){
     const data=await exportGlb(asset,idx,game,game?Infinity:options.limit||Infinity,options.approximate,report)
     bytes+=data.length
     if(batch&&bytes>256*1024*1024)throw Error('Batch exceeds 256 MiB. Export fewer models at once.')
-    if(report.maxDropped!=null)skinLoss[names[i]]=report.maxDropped
+    if(asset.gxJoints)rigidJoints[names[i]]=asset.gxJoints
+    else if(report.maxDropped!=null)skinLoss[names[i]]=report.maxDropped
     return game?toBase64(data):data
   },(files,preparationErrors)=>{
-    if(game)return desktopRequest({files,preparationErrors,skinLoss,...options})
+    if(game)return desktopRequest({files,preparationErrors,skinLoss,rigidJoints,...options})
     const download=names.length===1?names[0]:zipName||'Ninja_models.zip'
     saveBlob(names.length===1?files[names[0]]:zipSync(files,{level:1}),download)
     return {download,saved:Object.keys(files)}

@@ -47,5 +47,5 @@ def collect(destination, compiler_assets):
 
 
 if __name__ == '__main__':
-    collect(Path('release/TexelDolphin/Notices'),
+    collect(Path('release/TexelGX/Notices'),
             Path('release/dnd/obj/DolphinDotNet.Assets/project.assets.json'))

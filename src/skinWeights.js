@@ -6,7 +6,7 @@ const additional=/^(?:joints|weights)_[1-9]\d*$/i
 export function preserveSkinWeights(parser){
   const originals=new WeakMap()
   return {
-    name:'TexelDolphinSkinWeights',
+    name:'TexelGXSkinWeights',
     async beforeRoot(){
       const ids=new Set()
       for(const mesh of parser.json.meshes??[])for(const {attributes} of mesh.primitives){

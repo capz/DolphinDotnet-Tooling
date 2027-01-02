@@ -90,6 +90,6 @@ if __name__ == '__main__':
             print('No matching merged PR for this push to main. Skipping release.')
             sys.exit(0)
     version = reserve(repo, pr)
-    print(f"PR #{pr['number']} → TexelDolphin {version}")
+    print(f"PR #{pr['number']} → Texel GX {version}")
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
         print(f"version={version}\nsha={pr['merge_commit_sha']}\npr={pr['number']}", file=out)

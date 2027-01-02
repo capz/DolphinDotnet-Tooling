@@ -36,9 +36,9 @@ test('Project captures binary data and independent per-level priorities at save 
 
 test('Unrecognized, truncated, corrupted and future project versions are rejected',async()=>{
   const file=await project()
-  await assert.rejects(projectReader(file.slice(0,35)),/not a TexelDolphin/)
+  await assert.rejects(projectReader(file.slice(0,35)),/not a Texel GX/)
   await assert.rejects(projectReader(file.slice(0,-1)),/damaged/)
-  for(const [offset,message] of [[0,/not a TexelDolphin/],[8,/version/],[48,/damaged/],[file.size-1,/damaged/]]){
+  for(const [offset,message] of [[0,/not a Texel GX/],[8,/version/],[48,/damaged/],[file.size-1,/damaged/]]){
     const bytes=new Uint8Array(await file.arrayBuffer())
     bytes[offset]^=1
     await assert.rejects(projectReader(new Blob([bytes])),message)

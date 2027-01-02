@@ -1,4 +1,4 @@
-name: Release TexelDolphin
+name: Release Texel GX
 
 on:
   # Resolve the pushed main SHA to a merged PR before reserving any version.
@@ -50,7 +50,11 @@ jobs:
             exit 0  # No published release yet. Continue to the build.
           fi
           if [[ $(jq -r .draft release.json) == true ]]; then exit 0; fi
-          exe="TexelDolphin-$VERSION-win-x64.exe"
+          # Keep the original asset name when repairing pre-rename releases.
+          exe="TexelGX-$VERSION-win-x64.exe"
+          if ! jq -e --arg name "$exe" '.assets[] | select(.name == $name)' release.json >/dev/null; then
+            exe="TexelDolphin-$VERSION-win-x64.exe"
+          fi
           digest=$(jq -er --arg name "$exe" '.assets[] | select(.name == $name) | .digest' release.json)
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           printf '%s  %s\n' "${digest#sha256:}" "$exe" > SHA256SUMS.txt
@@ -100,6 +104,14 @@ jobs:
           sha256sum --check SHA256SUMS.txt
           [[ "$SDK_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$VERSION" --jq .object.sha)" = "$SHA"
+          # A manually recovered SHA uses its own build script and EXE name.
+          editor="Texel GX"
+          exe="TexelGX-$VERSION-win-x64.exe"
+          if [[ ! -f "$exe" ]]; then
+            editor="TexelDolphin"
+            exe="TexelDolphin-$VERSION-win-x64.exe"
+          fi
+          test -f "$exe"
           if draft=$(gh release view "$VERSION" --json isDraft --jq .isDraft 2>/dev/null); then
             if [[ "$draft" == false ]]; then
               echo "Release $VERSION is already published."
@@ -107,10 +119,10 @@ jobs:
             fi
           else
             gh release create "$VERSION" --verify-tag --draft --target "$SHA" \
-              --title "TexelDolphin $VERSION" \
-              --notes "Built from #$PR ($SHA). Download TexelDolphin-$VERSION-win-x64.exe for models and textures or Echo-$VERSION-win-x64.exe for sound banks and arrangements. Both unsigned apps include .NET and require Windows 10 or 11 x64 with WebView2 Evergreen. [Editor source](https://github.com/capz/TexelDolphin/archive/$SHA.zip) · [DolphinDotNet compiler and audio source (GPL-2.0-only)](https://github.com/capz/DolphinDotNet/archive/$SDK_SHA.zip)"
+              --title "$editor $VERSION" \
+              --notes "Built from #$PR ($SHA). Download $exe for models and textures or Echo-$VERSION-win-x64.exe for sound banks and arrangements. Both unsigned apps include .NET and require Windows 10 or 11 x64 with WebView2 Evergreen. [Editor source](https://github.com/$GH_REPO/archive/$SHA.zip) · [DolphinDotNet compiler and audio source (GPL-2.0-only)](https://github.com/capz/DolphinDotNet/archive/$SDK_SHA.zip)"
           fi
-          gh release upload "$VERSION" --clobber "TexelDolphin-$VERSION-win-x64.exe" "Echo-$VERSION-win-x64.exe" SHA256SUMS.txt
+          gh release upload "$VERSION" --clobber "$exe" "Echo-$VERSION-win-x64.exe" SHA256SUMS.txt
           latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 \
             --json tagName --jq '.[].tagName' | grep -E '^0\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
           if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]]; then

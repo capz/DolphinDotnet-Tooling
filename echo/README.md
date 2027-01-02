@@ -1,6 +1,6 @@
 # Echo
 
-Echo is a Windows x64 sound bank and arrangement editor for DolphinDotNet. Download `Echo-<version>-win-x64.exe` from [Releases](https://github.com/capz/TexelDolphin/releases/latest). The unsigned standalone application includes .NET and uses the Microsoft Edge WebView2 Evergreen Runtime on Windows 10 or 11. All editing, playback and export run locally.
+Echo is a Windows x64 sound bank and arrangement editor for DolphinDotNet. Download `Echo-<version>-win-x64.exe` from [Releases](https://github.com/capz/DolphinDotnet-Tooling/releases/latest). The unsigned standalone application includes .NET and uses the Microsoft Edge WebView2 Evergreen Runtime on Windows 10 or 11. All editing, playback and export run locally.
 
 On its first normal launch, Echo registers as an **Open with** handler for `.adx` files for the current Windows user. It supplies a default when the extension has none and preserves existing choices. To change an existing default, right-click an ADX, choose **Open with**, select Echo and choose **Always**. Run Echo again if you move the portable executable.
 

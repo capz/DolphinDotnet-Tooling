@@ -2,7 +2,7 @@
 
 Use **GameCube GX** to check how a material will look with the SDK's default lighting. Use **AnimalTown** to judge which details will still read at gameplay size. The game camera looks down at a 1.8-unit villager from 5.4 units up and 7.2 back with a 53.54° vertical field of view. The 640 × 480 frame scales to fit the pane without stretching.
 
-![TexelDolphin comparing LOD 0 under GX with LOD 3 at sunset](lod.png)
+![Texel GX comparing LOD 0 under GX with LOD 3 at sunset](lod.png)
 
 The **texture limit** caps each axis independently. A smaller source stays small, subject to the SDK's power-of-two rounding. GX defaults to 256 px and models up to two mip levels. AnimalTown uses 128, 64 or 32 px and stops the mip chain at 32 px. The LOD menu still controls geometry.
 
@@ -10,7 +10,7 @@ The **texture limit** caps each axis independently. A smaller source stays small
 
 ## What the comparison measures
 
-A standalone PowerPC program loaded two exported 128 px, two-mip models and drew them through [DolphinDotNet's native GX renderer](https://github.com/capz/DolphinDotNet/blob/499c298/source/model_graphics.c). Dolphin 2503 ran the programs with OpenGL at native resolution. TexelDolphin used the built editor in Chromium with WebGL 2. Both used the same camera, rest pose and neutral backdrop. The game-camera pairs use AnimalTown's noon settings. The wolf's material uses emission, the bunny's uses lit base color. The additional wolf test uses a sample tint of `#A292E6` at 35%. The test palette stays in the test assets.
+A standalone PowerPC program loaded two exported 128 px, two-mip models and drew them through [DolphinDotNet's native GX renderer](https://github.com/capz/DolphinDotNet/blob/499c298/source/model_graphics.c). Dolphin 2503 ran the programs with OpenGL at native resolution. Texel GX used the built editor in Chromium with WebGL 2. Both used the same camera, rest pose and neutral backdrop. The game-camera pairs use AnimalTown's noon settings. The wolf's material uses emission, the bunny's uses lit base color. The additional wolf test uses a sample tint of `#A292E6` at 35%. The test palette stays in the test assets.
 
 | Model and lens | Studio error | Preview error | 95th percentile | Silhouette overlap | Frames |
 |---|---:|---:|---:|---:|---|
@@ -27,7 +27,7 @@ The bunny has the largest remaining error, particularly at small scale. Individu
 
 ## Full game check
 
-| TexelDolphin, Idle clip | AnimalTown test build running in Dolphin |
+| Texel GX, Idle clip | AnimalTown test build running in Dolphin |
 |---|---|
 | ![Editor with the game lens](editor-idle.png) | ![Saved wolf outside the house in AnimalTown](animal-town.png) |
 

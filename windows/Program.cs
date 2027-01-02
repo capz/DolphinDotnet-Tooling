@@ -14,6 +14,7 @@ internal static class Program
 
 internal sealed class EditorWindow : Form
 {
+    // Keep the original origin and profile together so existing WebView2 data stays accessible.
     const string EditorHost = "texeldolphin.local";
     const string EditorOrigin = "https://" + EditorHost;
     readonly WebView2 web = new() { Dock = DockStyle.Fill };
@@ -22,7 +23,7 @@ internal sealed class EditorWindow : Form
 
     public EditorWindow()
     {
-        Text = "TexelDolphin";
+        Text = "Texel GX";
         MinimumSize = new Size(960, 660);
         Size = new Size(1440, 960);
         StartPosition = FormStartPosition.CenterScreen;
@@ -66,7 +67,7 @@ internal sealed class EditorWindow : Form
         }
         catch(Exception ex)
         {
-            MessageBox.Show("Could not start TexelDolphin. Install the Microsoft Edge WebView2 Runtime and keep the extracted files together.\n\n"+ex.Message,Text);
+            MessageBox.Show("Could not start Texel GX. Install the Microsoft Edge WebView2 Runtime and keep the extracted files together.\n\n"+ex.Message,Text);
             Close();
         }
     }

@@ -26,7 +26,7 @@ const isSourceSelection=files=>files?.length&&!files.some(f=>/\.(glb|fbx|tdproj)
 const options=values=>values.map(v=>[v,v])
 function ExportPanel({asset,index,notify,busy,setBusy,selected,setSelected}){
   const [result,setResult]=useState(null)
-  const [format,Format]=useState(window.texelDolphinPreview?'glb':'dndmodel'),[limit,Limit]=useState(window.texelDolphinPreview?0:256),[mips,Mips]=useState(2),[approximate,Approximate]=useState(false)
+  const [format,Format]=useState(window.texelGXPreview?'glb':'dndmodel'),[limit,Limit]=useState(window.texelGXPreview?0:256),[mips,Mips]=useState(2),[approximate,Approximate]=useState(false)
   const levels=asset.variants.map((_,i)=>i)
   const ids=selected??levels
   const names=outputNames(asset,levels,format),game=format==='dndmodel'
@@ -52,13 +52,13 @@ function ExportPanel({asset,index,notify,busy,setBusy,selected,setSelected}){
       }
       catch(e){notify(e.message)}finally{setBusy('')}
     }else{
-      notify('DolphinDotNet compilation runs in TexelDolphin.exe on Windows. The browser preview can save GLB files.')
+      notify('DolphinDotNet compilation runs in TexelGX.exe on Windows. The browser preview can save GLB files.')
     }
   }
   return <aside className="export inspector">
     <div className="section">
       <h2>Export models</h2>
-      {window.texelDolphinPreview&&<p>Preview edition · Open TexelDolphin.exe to compile DolphinDotNet models.</p>}
+      {window.texelGXPreview&&<p>Preview edition · Open TexelGX.exe to compile DolphinDotNet models.</p>}
       <Dropdown label="Target" value={format} values={[[ 'dndmodel','DolphinDotNet'],['glb','glTF 2.0']]} set={chooseFormat}/>
       <Dropdown label="Format" value={format} values={[[ 'dndmodel','.dndmodel'],['glb','.glb']]} set={chooseFormat}/>
     </div>
@@ -276,7 +276,7 @@ function App(){
     <input hidden ref={file} type="file" multiple accept={'.glb,.fbx,.tdproj,.png,.jpg,.jpeg,.webp,.bmp,.tga,'+extensions} onChange={openSelected}/>
     <header className="wordmark-header">
       <input hidden ref={projectFile} type="file" accept=".tdproj" onChange={openSelected}/>
-      <div className="brand"><Cube weight="fill"/>TexelDolphin</div>
+      <div className="brand"><Cube weight="fill"/>Texel GX</div>
       <nav onPointerDown={e=>e.stopPropagation()}>
       {Object.entries(menus).map(([k,items])=><div key={k}>
         <button className={menu===k?'opened':''} onClick={()=>Menu(menu===k?'':k)}>{k}{k==='View'&&<CaretDown/>}</button>
@@ -324,7 +324,7 @@ function App(){
     </footer>
     {msg&&<button className="toast" onClick={()=>Msg('')}>{msg}<X/></button>}
     {dialog&&<div className="scrim" onClick={()=>Dialog('')}><section className="modal" onClick={e=>e.stopPropagation()}>
-      <h2>Working in TexelDolphin<button onClick={()=>Dialog('')}><X/></button></h2>
+      <h2>Working in Texel GX<button onClick={()=>Dialog('')}><X/></button></h2>
       <p>Open a GameCube archive or add related files in Assets. Select a model, bind textures and motions, then open the preview in the editor. Batch export can split stages and write separate texture packages.</p>
       <p>Drop a GLB with embedded images or an FBX with its texture files. The loader groups authored LODs and names such as Body_LOD0. Unnumbered parts stay visible at every level.</p>
       <p>Select the right-hand model to edit it in Texture or UV Editor. Click a mesh to target it. Drag on the atlas to change UVs, then check the seam in 3D. A resize keeps UV coordinates fixed. Padding extends island colors into empty texels.</p>

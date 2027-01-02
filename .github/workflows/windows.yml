@@ -37,7 +37,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: capz/DolphinDotNet
-          ref: b77782d433040f11bfb2189a70b5599e7733ee3e
+          ref: b4fc187b431cbe56cfc662d2fe9c93e6ab59fb27
           path: release/sdk
           persist-credentials: false
           sparse-checkout: |
@@ -76,7 +76,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
+          # Historical SHAs build the old name and run their own smoke test.
           path: |
+            release/files/TexelGX-${{ env.VERSION }}-win-x64.exe
             release/files/TexelDolphin-${{ env.VERSION }}-win-x64.exe
             release/files/Echo-${{ env.VERSION }}-win-x64.exe
             release/files/SHA256SUMS.txt

@@ -1,15 +1,17 @@
-# TexelDolphin
+# Texel GX
 
-[Echo](echo/README.md) is the companion Windows editor for DolphinDotNet sound banks and interactive arrangements. [Download either editor](https://github.com/capz/TexelDolphin/releases/latest).
+[Echo](echo/README.md) is the companion Windows editor for DolphinDotNet sound banks and interactive arrangements. [Download either editor](https://github.com/capz/DolphinDotnet-Tooling/releases/latest).
 
-TexelDolphin is a Windows x64 editor for UV maps and embedded textures, with native model export for the DolphinDotNet GameCube SDK. The Windows build includes the DolphinDotNet asset compiler.
+Texel GX is a Windows x64 editor for UV maps and embedded textures, with native model export for the DolphinDotNet GameCube SDK. The Windows build includes the DolphinDotNet asset compiler.
 It supports adaptive texture resolution using the Texture optimizer, blends otherwise visible seams of down-rezzed model material, manual UV adjustment and LoD output comparison while editing. This facilitates making the output of model generation AI into a resource constrained platform like the Nintendo Gamecube and getting the most quality out of it (something that current tooling and agents are not able to do).
 
 [GameCube Ninja import](docs/ninja.md) covers supported Phantasy Star Online Episodes I & II and III model, texture, animation, archive and stage profiles. Use **Assets** to browse archives, bind textures and motion clips, assemble models, preview stages and batch export GLB, PNG, `.dndmodel` or `.dndtex` files. The guide also includes batch commands and compatibility limits.
 
 ## Start
 
-1. Download the `TexelDolphin-0.x.y-win-x64.exe` asset from [GitHub Releases](https://github.com/capz/TexelDolphin/releases/latest) and run it on Windows 10 or 11 x64. The unsigned executable extracts its bundled files on first launch. If using the development ZIP instead, extract the whole folder and launch `TexelDolphin.exe` inside it.
+Texel GX was previously called TexelDolphin. Existing `.tdproj` files open directly, with no conversion required.
+
+1. Download the `TexelGX-<version>-win-x64.exe` asset from [GitHub Releases](https://github.com/capz/DolphinDotnet-Tooling/releases/latest) and run it on Windows 10 or 11 x64. The unsigned executable extracts its bundled files on first launch. If using the development ZIP instead, extract the whole folder and launch `TexelGX.exe` inside it.
 2. The package includes .NET 8. It needs a working WebGL 2 driver and the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normally present on current Windows. Use a display of at least 960 × 660 logical pixels.
 3. Try the radio, then press Ctrl+O or drop your own GLB, FBX or GameCube assets. Include referenced PNG or JPEG files in the same selection for an FBX with external textures. Use unique filenames.
 4. Press **Ctrl+Shift+S** to save an editable project, **Ctrl+S** to save a GLB copy or **Ctrl+E** to export one file per level. Keep your original model for authoring features that GLB may omit.
@@ -19,12 +21,12 @@ It supports adaptive texture resolution using the Texture optimizer, blends othe
 [![Save project in the File menu while painting the radio](docs/project-menu.png)](docs/project-menu.png)
 
 1. Click **Save project** in the toolbar or choose **File → Save project…**. You can save while assigning priorities, before applying a preview, or after **Apply optimization**. Choose a filename ending in `.tdproj`.
-2. Choose **File → Open project…**, press **Ctrl+O** or drop the `.tdproj` file into TexelDolphin by itself. A draft opens in **Optimize** with the saved level, priority overlay, tool, brush size, preview mode, linked or independent marks and atlas settings. **Cancel** returns to the model as it was before that draft.
+2. Choose **File → Open project…**, press **Ctrl+O** or drop the `.tdproj` file into Texel GX by itself. A draft opens in **Optimize** with the saved level, priority overlay, tool, brush size, preview mode, linked or independent marks and atlas settings. **Cancel** returns to the model as it was before that draft.
 3. If you saved after applying, the project reopens with the baked textures and UVs. Select **Optimize** to adjust your priorities on the original high-resolution source. If you edit UVs or textures after applying, the next optimization starts from that edited result and keeps the marks for the corresponding faces.
 
 [Reopened radio with two painted priorities](docs/project-resume.png) · [Restored polygon override on LOD 2](docs/project-draft.png) · [Compact window](docs/project-compact.png)
 
-Each project includes the imported GLB or FBX, any referenced external texture files, UV and image edits, and separate priority marks for each LOD. Projects can be large and contain the original asset, so share them with the same care as the source model. The built-in radio uses the sample bundled with the editor. TexelDolphin checks file integrity and mesh and triangle counts before replacing the current document.
+Each project includes the imported GLB or FBX, any referenced external texture files, UV and image edits, and separate priority marks for each LOD. Projects can be large and contain the original asset, so share them with the same care as the source model. The built-in radio uses the sample bundled with the editor. Texel GX checks file integrity and mesh and triangle counts before replacing the current document.
 
 Undo history starts fresh when you reopen. Apply or cancel any pending Feather brush blend before saving. GLB and DolphinDotNet exports contain the finished model only. Keep the project to edit the priorities again.
 
@@ -83,7 +85,16 @@ dotnet run --project tools/AnimalTown.Tools -c Release -- model-eyes . "/path/to
 
 For Wolf, this writes `assets/models/villagers/eyes/wolf.eyes`. Include that file in the next game build. The cooker rebinds the joints by name and embeds the profile in the game’s normalized models, preserving its animation, winding, LODs and texture streaming. Remove the override and rebuild to restore the stock fit. There is no live connection to a running game.
 
-The preset IDs, face patches, joint fits, polygon shapes and colors come from [AnimalTown’s eye study](https://github.com/capz/AnimalTown/commit/a8662d031e8f2c55a336e808c07c7756c125ed68). Regenerate the tables with `python3 tools/eye_catalog.py ../AnimalTown` from TexelDolphin. The project stores the editable profile. GLB stores the 96-byte ATEY v1 record in `asset.extras.animalTownEyes` as base64. The packaged compiler places it after the aligned model sections. Models without eye edits keep their existing format.
+The preset IDs, face patches, joint fits, polygon shapes and colors come from [AnimalTown’s eye study](https://github.com/capz/AnimalTown/commit/a8662d031e8f2c55a336e808c07c7756c125ed68). Regenerate the tables with `python3 tools/eye_catalog.py ../AnimalTown` from Texel GX. The project stores the editable profile. GLB stores the 96-byte ATEY v1 record in `asset.extras.animalTownEyes` as base64. The packaged compiler places it after the aligned model sections. Models without eye edits keep their existing format.
+
+### Prepare rigid villagers for GX
+
+The [GX rig guide](docs/gx-rig.md) covers the conversion tool, editing the
+bone mapping, correcting individual faces and inspecting color-coded GLBs
+on the Animation timeline. Export 10, 5 and 1 joint models for Hypercube
+with one full-weight influence per vertex. A version 6 project retains
+the original skin and editable conversion settings. Ordinary GLB saves
+and LOD exports keep their existing skinning workflow.
 
 ### Preview animations and adjust bones
 
@@ -93,13 +104,13 @@ The preset IDs, face patches, joint fits, polygon shapes and colors come from [A
 4. Choose **Joint pivot** to move a bend point. This switches to the rest pose and adjusts the skin binding and child origins so the resting mesh stays in place. Play the clip again to check the bend. These controls preserve skin weights. Use a rigging tool for weight painting or constraints.
 5. Press Escape during a drag to cancel it. Ctrl+Z and Ctrl+Y undo and redo changes. **Reset bone** clears that joint’s pivot and offsets across all clips. A shared skeleton affects every level that uses it.
 
-**Ctrl+Shift+S** keeps the adjustments editable. Saving from **Animation** also remembers the current clip, paused position, selected bone and controls. Projects with rig edits or the Animation workspace use project format 2 and require TexelDolphin 0.10.0 or later. Existing format 1 projects still open.
+**Ctrl+Shift+S** keeps the adjustments editable. Saving from **Animation** also remembers the current clip, paused position, selected bone and controls. Projects with rig edits or the Animation workspace use project format 2 and work with Texel GX and TexelDolphin 0.10.0 or later. Existing format 1 projects still open.
 
 **Ctrl+S** writes a GLB with the corrected transforms, animation keys and skin binding. Use **LOD Compare** to export individual GLBs or compile DolphinDotNet models. Scrubbing only previews a pose and never replaces an animation with a still frame. FBX is an import format.
 
 ### GLB models with extra bone weights
 
-Open the original GLB or its project and export as usual. If a mesh includes `JOINTS_1` and `WEIGHTS_1` or further sets, TexelDolphin combines repeated influences of the same bone, keeps the four strongest per vertex and normalizes their weights for preview and DolphinDotNet export. This works with either setting of **Approximate PBR**. The skeleton and animation clips stay intact.
+Open the original GLB or its project and export as usual. If a mesh includes `JOINTS_1` and `WEIGHTS_1` or further sets, Texel GX combines repeated influences of the same bone, keeps the four strongest per vertex and normalizes their weights for preview and DolphinDotNet export. This works with either setting of **Approximate PBR**. The skeleton and animation clips stay intact.
 
 The original weight sets stay available in GLB copies and projects. For each converted LOD, `Export.txt` reports the highest percentage of weight discarded on any one vertex. The percentage measures weight loss. Actual movement depends on the pose. Check bends in **Animation** if the value is high.
 
@@ -107,11 +118,11 @@ The original weight sets stay available in GLB copies and projects. For each con
 
 In **LOD Compare → LODs to export**, check the filenames you want. **All** selects every level, **None** clears the list and **Current** selects only the level in the right viewport. Changing the preview or switching between DolphinDotNet and glTF keeps your choices. Opening a model or applying a new optimization selects all levels again.
 
-Leave **Approximate PBR** off to use native GX materials. Compatible Emission and Occlusion maps use [DolphinDotNet's DNMD v2 format](https://github.com/capz/DolphinDotNet/blob/9dcc4b6d111b109860be294820d0b14b21b8eced/docs/phase2-materials.md), which requires a v2-capable runtime. Simple diffuse models keep the original format. Maps on one material must use matching UVs and transforms. If a level requires normal mapping or metallic/roughness effects, bake those effects or retry that level with **Approximate PBR** on to accept diffuse shading.
+Leave **Approximate PBR** off to use native GX materials. The packaged compiler writes DNDM v3 for both simple diffuse materials and compatible Emission and Occlusion maps. Use a v3-capable DolphinDotNet runtime. Maps on one material must use matching UVs and transforms. If a level requires normal mapping or metallic/roughness effects, bake those effects or retry that level with **Approximate PBR** on to accept diffuse shading.
 
 ### Find your exported models
 
-After **Apply optimization**, go to **LOD Compare**, choose **DolphinDotNet** and click **Export**. Choose a parent directory. TexelDolphin creates a timestamped subfolder inside it. The results stay on screen until you close them. Click **Open output folder** to go straight to the files.
+After **Apply optimization**, go to **LOD Compare**, choose **DolphinDotNet** and click **Export**. Choose a parent directory. Texel GX creates a timestamped subfolder inside it. The results stay on screen until you close them. Click **Open output folder** to go straight to the files.
 
 [![Two levels saved and a third rejected by the compiler](docs/export-partial.png)](docs/export-partial.png)
 
@@ -144,7 +155,7 @@ The optimizer requires untransformed texture coordinates inside 0–1. It packs 
 
 1. Select the mesh and material. Choose **Base color** or **Emission** under **Map** and leave **UV set** on **From map**.
 2. Select **Vertex**, **Edge**, **Polygon** or **Island**. Turn on **Auto-fix seams**. It starts off for each file.
-3. Drag the selection or use **Transform**. The 3D view previews the UV edit live. When you release the pointer or commit a value, TexelDolphin blends small color differences along affected split edges and reports how many pairs it corrected. **Ctrl+Z** reverses both changes together.
+3. Drag the selection or use **Transform**. The 3D view previews the UV edit live. When you release the pointer or commit a value, Texel GX blends small color differences along affected split edges and reports how many pairs it corrected. **Ctrl+Z** reverses both changes together.
 
 **Only seeing Emission?** This means the editor loaded no Base color image for that material. The material may use a solid base color. If the FBX references external images, include them when opening the model. You can edit Emission directly. To supply a separate image, choose [**Texture → Map → Base color (empty) → Add image**](docs/uv-add-base.png) and select a PNG, JPEG or WebP. This keeps the existing Emission image.
 
@@ -216,11 +227,11 @@ GLB export is a scene conversion. Unrecognized glTF extensions, exact interpolat
 
 ## Future development
 
-The [villager looks proposal](docs/villager-looks.md) describes how TexelDolphin could pair alternative textures with independent UV layouts and let AnimalTown switch looks during play.
+The [villager looks proposal](docs/villager-looks.md) describes how Texel GX could pair alternative textures with independent UV layouts and let AnimalTown switch looks during play.
 
 ## Automatic Windows releases
 
-Every pull request merged into `main` gets one GitHub Release built from the merge commit. Closing an unmerged PR or pushing a commit directly does not publish a release. The Windows build also runs on proposed PRs without publishing. The Windows check launches each editor from its own directory, verifies Echo’s audio renderer and file bridge, and compiles a texture with TexelDolphin’s bundled DolphinDotNet compiler.
+Every pull request merged into `main` gets one GitHub Release built from the merge commit. Closing an unmerged PR or pushing a commit directly does not publish a release. The Windows build also runs on proposed PRs without publishing. The Windows check launches each editor from its own directory, verifies Echo’s audio renderer and file bridge, and compiles a texture with Texel GX’s bundled DolphinDotNet compiler.
 
 Release tags, executable names and Windows file versions follow `0.update.bugfix`. The development baseline is `0.1.1`. No version edit is needed in a PR.
 
@@ -228,22 +239,22 @@ Release tags, executable names and Windows file versions follow `0.update.bugfix
 - Fixes, tests, documentation and maintenance increment only the last number. For example, `0.2.3` becomes `0.2.4`.
 - The workflow recognizes titles starting with `feat`, `feature`, `add`, `adds`, `implement`, `introduce`, `enable`, `support`, `new`, `enhance` or `redesign`, and breaking Conventional Commits such as `refactor!:`. Other titles default to a fix. Optional labels `feature`, `enhancement`, `breaking change` or `release:update` select an update. Labels `bug`, `bugfix` or `release:bugfix` select a fix. Update labels take precedence.
 
-The workflow reserves the version tag before building. It publishes only after the Windows check passes and all assets are uploaded. Each release includes standalone TexelDolphin and Echo executables with one SHA-256 manifest. The release notes and bundled notices link to the exact DolphinDotNet compiler revision. GitHub automatically displays ZIP and tar.gz links for the tagged repository. Rerun a failed workflow or use **Actions → Release TexelDolphin → Run workflow** on `main` with the merged PR number. A retry reuses its reserved version. For a published release, manual recovery checks the SHA-256 manifest against GitHub’s digest and repairs it if needed, leaving published executables untouched.
+The workflow reserves the version tag before building. It publishes only after the Windows check passes and all assets are uploaded. Each release includes standalone Texel GX and Echo executables with one SHA-256 manifest. The release notes and bundled notices link to the exact DolphinDotNet compiler revision. GitHub automatically displays ZIP and tar.gz links for the tagged repository. Rerun a failed workflow or use **Actions → Release Texel GX → Run workflow** on `main` with the merged PR number. A retry reuses its reserved version. For a published release, manual recovery checks the SHA-256 manifest against GitHub’s digest and repairs it if needed, leaving published executables untouched.
 
 ## Build and verification
 
-Use Node 22.12+ or 24, npm, .NET SDK 8 and Python 3.11+. For a Git checkout, place [DolphinDotNet](https://github.com/capz/DolphinDotNet) alongside TexelDolphin at `../DolphinDotNet`. The Windows workflow pins the compiler to [DolphinDotNet revision 9dcc4b6](https://github.com/capz/DolphinDotNet/tree/9dcc4b6d111b109860be294820d0b14b21b8eced), licensed GPL-2.0-only. The editor invokes the converter in a separate process.
+Use Node 22.12+ or 24, npm, .NET SDK 8 and Python 3.11+. For a Git checkout, place [DolphinDotNet](https://github.com/capz/DolphinDotNet) alongside this checkout at `../DolphinDotNet`. The Windows workflow pins the compiler to [DolphinDotNet revision b4fc187](https://github.com/capz/DolphinDotNet/tree/b4fc187b431cbe56cfc662d2fe9c93e6ab59fb27), licensed GPL-2.0-only. The editor invokes the converter in a separate process.
 
 ```sh
-# Run from the TexelDolphin directory.
+# Run from the repository root.
 npm ci
 npm test
 npm run dev -- --host 127.0.0.1 --port 4173 --strictPort
-# From a second terminal in TexelDolphin, run in Bash with dotnet on PATH.
+# From a second terminal at the repository root, run in Bash with dotnet on PATH.
 bash tools/publish.sh ../DolphinDotNet
 ```
 
-The packaged application starts from `release/TexelDolphin/TexelDolphin.exe`. The portable preview is `release/TexelDolphin-Preview.html`. To build both single-file executables, follow the [Echo build instructions](echo/README.md#development). Outputs are under `release/files/`. The React application runs offline from a WebView2 virtual host. The Vite preview has no desktop export bridge. Development only needs a loopback connection.
+The packaged application starts from `release/TexelGX/TexelGX.exe`. The portable preview is `release/TexelGX-Preview.html`. To build both single-file executables, follow the [Echo build instructions](echo/README.md#development). Outputs are under `release/files/`. The React application runs offline from a WebView2 virtual host. The Vite preview has no desktop export bridge. Development only needs a loopback connection.
 
 For the scripted checks, install Python Playwright, Pillow and Chromium. After publishing, run `python3 tests/seams.py` for the controlled resize comparison and `python3 tests/feather.py` for 3D painting, undo/redo, linked LODs, 2K textures and embedded GLB checks. Both scripts accept an optional screenshot directory as the first argument and an optional packaged web directory as the second. The [brush verification notes](docs/feather-brush.md) describe the optional FBX pass.
 
@@ -259,9 +270,9 @@ Run `python3 tests/uvmaps.py` to check exported UVs, colors and undo in all four
 out=$(mktemp -d)
 PYTHONPATH=tests python3 -c 'from panel import seam_panel; import sys; sys.stdout.buffer.write(seam_panel(levels=3))' > "$out/Emission_LODs.glb"
 blender -b --factory-startup --python tests/fixture.py -- "$out/Emission_LODs.glb" "$out/Emission_LODs.fbx"
-python3 tests/uvmaps.py "$out" release/TexelDolphin/web "$out/Emission_LODs.fbx"
-python3 tests/optimize.py "$out/optimize" release/TexelDolphin/web "$out/Emission_LODs.fbx"
-python3 tests/projects.py "$out/projects" release/TexelDolphin/web "$out/Emission_LODs.fbx"
+python3 tests/uvmaps.py "$out" release/TexelGX/web "$out/Emission_LODs.fbx"
+python3 tests/optimize.py "$out/optimize" release/TexelGX/web "$out/Emission_LODs.fbx"
+python3 tests/projects.py "$out/projects" release/TexelGX/web "$out/Emission_LODs.fbx"
 ```
 
 To check partial exports with the real compiler on Linux, build the compiler and test bridge into the same folder and run the packaged editor checks. The script simulates the Windows picker and Explorer request, then checks the selected GLB and DolphinDotNet outputs, GX material records, approximation, report and persistent dialog.

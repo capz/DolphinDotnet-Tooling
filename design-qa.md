@@ -1,4 +1,4 @@
-# TexelDolphin design review
+# Texel GX design review
 
 **Final result: passed**
 
@@ -6,7 +6,7 @@ The selected visual reference is [docs/target.png](docs/target.png). The final i
 
 ## Application name
 
-The [approved header mockup](docs/name-mockup.png) preserves the lavender cube and places TexelDolphin before the menus. The [minimum window capture](docs/minimum.png) shows the full name and all header controls at 960 × 660. The [help panel](docs/help.png) and the portable preview also use the new name. The original design references and comparison images retain the earlier name.
+The [Texel GX header](docs/texel-gx.png) keeps the lavender cube and the product name before the menus. The [original mockup](docs/name-mockup.png), [minimum window capture](docs/minimum.png) and [help panel](docs/help.png) predate the rename.
 
 ## Findings and changes
 

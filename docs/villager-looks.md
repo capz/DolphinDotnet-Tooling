@@ -22,11 +22,11 @@ Within one look, levels with the same normalized UVs can share a conventional mi
 
 | Component | Starting point | Change needed |
 |---|---|---|
-| TexelDolphin | [The atlas baker](../src/atlasBaker.js) repacks each level and can duplicate vertices at new seams. [Projects](../src/projectFormat.js) store a manifest and binary blocks. | Keep an editable source and bake results for each look. Preserve the correspondence between source and exported triangle corners. |
+| Texel GX | [The atlas baker](../src/atlasBaker.js) repacks each level and can duplicate vertices at new seams. [Projects](../src/projectFormat.js) store a manifest and binary blocks. | Keep an editable source and bake results for each look. Preserve the correspondence between source and exported triangle corners. |
 | DolphinDotNet | The [indexed GX path](https://github.com/capz/DolphinDotNet/blob/9dcc4b6d111b109860be294820d0b14b21b8eced/include/dnd_indexed_model.inc) reuses the position index for UVs. The [direct path](https://github.com/capz/DolphinDotNet/blob/9dcc4b6d111b109860be294820d0b14b21b8eced/source/model_graphics.c) reads UVs from each model vertex. | Allow a model instance to supply alternate UVs and a texture in both paths. Preserve the existing draw path when no override is bound. |
 | AnimalTown | The [villager texture cooker](https://github.com/capz/AnimalTown/blob/34d73a23a015b75fc8baa6f5ad67bc9f803d7d73/tools/AnimalTown.Tools/ModelTextureMips.cs) embeds a 32 px base and streams 64 and 128 px pages. [Texture residency](https://github.com/capz/AnimalTown/blob/34d73a23a015b75fc8baa6f5ad67bc9f803d7d73/game/AnimalTown.GameCube/ModelTextureResidency.cs) manages detail for shared models. | Select looks per actor, share compatible resources and budget UV data alongside texture data. Start with the game's existing sizes. Evaluate 256 px separately. |
 
-## Authoring in TexelDolphin
+## Authoring in Texel GX
 
 1. Import a character once. Treat its original appearance as the default look. Allow authors to duplicate, rename, reorder and remove alternatives while keeping a valid default.
 2. Import an alternate image against its source UVs or copy a compatible layout from another look. Keep source images available for rebaking. A differently unwrapped image needs the UVs it was painted against.

@@ -24,10 +24,10 @@ def build(sdk, version):
     os.chdir(ROOT)
     out = ROOT / 'release' / 'files'
     out.mkdir(exist_ok=True, parents=True)
-    prefix = 'TexelDolphin-' + version
+    prefix = 'TexelGX-' + version
     exe = out / (prefix + '-win-x64.exe')
     echo = out / f'Echo-{version}-win-x64.exe'
-    editor = Path('windows/TexelDolphin.csproj')
+    editor = Path('windows/TexelGX.csproj')
     publish = ['-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-m:1',
                '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true',
                '-p:EnableCompressionInSingleFile=true', '-p:UseSharedCompilation=false',
@@ -43,7 +43,7 @@ def build(sdk, version):
             *publish, '--artifacts-path', work / 'sdk', '-o', work / 'compiler')
         copyfile(work / 'compiler' / (COMPILER + '.exe'), extras / (COMPILER + '.exe'))
         copyfile(sdk / 'LICENSE', extras / 'DolphinDotNet-LICENSE.txt')
-        copyfile('LICENSE', extras / 'TexelDolphin-LICENSE.txt')
+        copyfile('LICENSE', extras / 'TexelGX-LICENSE.txt')
         run('dotnet', 'restore', editor, '-r', 'win-x64', '-p:PublishSingleFile=true',
             '-p:NuGetAudit=false')
         collect(extras / 'Notices', work / 'sdk' / 'obj' / COMPILER / 'project.assets.json')
@@ -52,10 +52,10 @@ def build(sdk, version):
             '-p:IncludeAllContentForSelfExtract=true', '-p:Version=' + version,
             '-p:ReleaseExtras=' + str(extras))
         sidecars = [p.name for p in (work / 'app').iterdir()
-                    if p.name != 'TexelDolphin.exe' and p.suffix != '.pdb']
+                    if p.name != 'TexelGX.exe' and p.suffix != '.pdb']
         if sidecars:
             raise RuntimeError(f'Files missing from the single executable: {sidecars}')
-        copyfile(work / 'app/TexelDolphin.exe', exe)
+        copyfile(work / 'app/TexelGX.exe', exe)
 
         # Echo ships the SDK audio renderer, without the model compiler.
         if not list(Path('echo/dist/assets').glob('codec-*.wasm')):
@@ -65,7 +65,7 @@ def build(sdk, version):
         revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
         (notices / 'DolphinDotNet.txt').write_text(
             compiler_notice(sdk).replace(COMPILER, 'Echo audio renderer') +
-            f'Editor and build scripts: https://github.com/capz/TexelDolphin/archive/{revision}.zip\n',
+            f'Editor and build scripts: https://github.com/capz/DolphinDotnet-Tooling/archive/{revision}.zip\n',
             encoding='utf-8')
         zig = which(os.environ.get('ZIG', 'zig'))
         if not zig:

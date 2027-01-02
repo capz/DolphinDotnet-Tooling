@@ -3,7 +3,7 @@
 This developer harness runs one isolated villager in Dolphin. It uses the SDK's own model parser, pose evaluation, GX draw code and presentation. Service stubs in `reference.c` replace the managed runtime and peripheral services. There is no dependency on Dolphin, Python or a console SDK in the editor.
 
 1. Use a single-LOD villager in its rest pose. Export its `.dndmodel` with a 128 px texture cap, two mip levels and Approximate PBR off. Use the same input GLB in the editor. For a tint comparison, put the test color in approved slot 2 on the exported model. Use a source GLB without separate mesh eyes for measurement. The game draws eyes in a separate pass.
-2. Build the [DolphinDotNet](https://github.com/capz/DolphinDotNet/tree/499c298) EXI and VIDEO overlay using its `scripts/build_exi_overlay.sh` in the matching libogc2 toolchain. This assumes a sibling SDK checkout, a populated SDK build directory and an empty reference output directory. From TexelDolphin's root run the following commands with your model path.
+2. Build the [DolphinDotNet](https://github.com/capz/DolphinDotNet/tree/499c298) EXI and VIDEO overlay using its `scripts/build_exi_overlay.sh` in the matching libogc2 toolchain. This assumes a sibling SDK checkout, a populated SDK build directory and an empty reference output directory. From Texel GX's root run the following commands with your model path.
 
 ```bash
 ref=$(mktemp -d)
